@@ -64,6 +64,7 @@
       loadFailed: "Could not load screens: ", uploadInvalid: "Could not add file: ",
       hintPan: "2-finger swipe / Space+drag to pan", hintZoom: "pinch / " + ZOOM_SCROLL_EN + " to zoom",
       interact: "Interact", annotate: "Annotate", viewport: "Viewport", route: "Route", reload: "Reload",
+      speed: "Speed", freeze: "Freeze", resume: "Resume",
       presetDesktop: "Desktop 1440×900", presetTablet: "Tablet 820×1180", presetMobile: "Mobile 390×844",
     },
     ja: {
@@ -106,12 +107,14 @@
       loadFailed: "画面を読み込めませんでした: ", uploadInvalid: "追加できませんでした: ",
       hintPan: "2本指スワイプ・Space+ドラッグでパン", hintZoom: "ピンチ・" + ZOOM_SCROLL_JA + "でズーム",
       interact: "操作", annotate: "注釈", viewport: "画面サイズ", route: "ルート", reload: "再読み込み",
+      speed: "速度", freeze: "一時停止", resume: "再開",
       presetDesktop: "デスクトップ 1440×900", presetTablet: "タブレット 820×1180", presetMobile: "モバイル 390×844",
     },
   };
   var TAG_TRANSLATIONS = {
     "Layout / Spacing": "位置・余白", "Size": "サイズ", "Color / Style": "色・質感",
     "Copy / Text": "文言変更", "Visual Asset": "画像・素材", "Remove": "削除",
+    "Motion / Timing": "動き・モーション",
   };
   var TOOL_HINTS = {};
   var activeStrings = STRINGS.en;
@@ -172,6 +175,8 @@
     seq: 1,
     lang: "en",
     liveMode: "interact",
+    motionSpeed: 1,
+    motionPaused: false,
   };
   var gesture = null;
   var activeTouches = new Map();
@@ -182,6 +187,7 @@
   var imageCache = {};
   var activeToastRenderer = null;
   var statusMessage = null;
+  var motionSyncRaf = 0;
 
   var $ = function (id) {
     return document.getElementById(id);
@@ -202,6 +208,8 @@
     liveReload: $("liveReload"),
     routeInput: $("routeInput"),
     viewportPreset: $("viewportPreset"),
+    motionSpeed: $("motionSpeed"),
+    motionFreeze: $("motionFreeze"),
     overlay: $("overlay"),
     hoverTag: $("hoverTag"),
     dims: $("dims"),
@@ -211,6 +219,7 @@
     popBadge: $("popBadge"),
     popKind: $("popKind"),
     popMeta: $("popMeta"),
+    popMotion: $("popMotion"),
     popTags: $("popTags"),
     popText: $("popText"),
     popDelete: $("popDelete"),
@@ -411,6 +420,7 @@
       button.lastChild.textContent = t(button.getAttribute("data-download-key"));
     });
     renderTools();
+    renderMotionControls();
     renderAll();
     if (statusMessage) setStatus(statusMessage.key, statusMessage.value);
     if (persist) storageSet("ui-fixer:lang", state.lang);
@@ -488,6 +498,69 @@
     return parts.join(" > ");
   }
 
+  function extractMotionInfo(target, doc) {
+    var details = [];
+    var animations = [];
+    var cssDurationMs = function (value) {
+      var amount = parseFloat(value);
+      if (!Number.isFinite(amount)) return "";
+      return Math.round(amount * (/ms\s*$/i.test(value) ? 1 : 1000)) + "ms";
+    };
+    try {
+      if (target && target.getAnimations) animations = target.getAnimations();
+      var ancestor = target && target.parentElement;
+      var depth = 0;
+      while (!animations.length && ancestor && ancestor.nodeType === 1 && depth < 3) {
+        animations = ancestor.getAnimations ? ancestor.getAnimations() : [];
+        ancestor = ancestor.parentElement;
+        depth++;
+      }
+    } catch (e) {
+      animations = [];
+    }
+    animations.slice(0, 3).forEach(function (anim) {
+      try {
+        var timing = anim.effect && anim.effect.getTiming ? anim.effect.getTiming() : {};
+        var duration = Number(timing.duration);
+        var name = anim.animationName || anim.transitionProperty || "animation";
+        var part = name;
+        if (Number.isFinite(duration)) part += " " + Math.round(duration) + "ms";
+        if (timing.easing) part += " " + timing.easing;
+        if (anim.playState) part += " " + anim.playState;
+        var currentTime = typeof anim.currentTime === "number" ? anim.currentTime : NaN;
+        if (Number.isFinite(duration) && duration > 0 && Number.isFinite(currentTime)) {
+          part += " " + Math.round((currentTime / duration) * 100) + "%";
+        }
+        details.push(part);
+      } catch (e) {}
+    });
+    if (!details.length && target && doc && doc.defaultView) {
+      try {
+        var style = doc.defaultView.getComputedStyle(target);
+        var transitionDuration = style.transitionDuration;
+        var animationName = style.animationName;
+        if (transitionDuration && transitionDuration.split(",").some(function (value) { return parseFloat(value) > 0; })) {
+          var transitionMs = cssDurationMs(transitionDuration.split(",")[0].trim());
+          details.push(
+            (style.transitionProperty || "transition").split(",")[0].trim() + " " +
+            transitionMs + " " +
+            (style.transitionTimingFunction || "ease")
+          );
+        }
+        if (animationName && animationName !== "none") {
+          var animationMs = cssDurationMs((style.animationDuration || "").split(",")[0].trim());
+          details.push(
+            animationName.split(",")[0].trim() + " " + animationMs + " " +
+            (style.animationTimingFunction || "ease")
+          );
+        }
+      } catch (e) {}
+    }
+    if (state.motionSpeed !== 1) details.push("speed=" + state.motionSpeed + "x");
+    if (state.motionPaused) details.push("frozen");
+    return details.join(" · ").trim().slice(0, 500);
+  }
+
   function liveElementAt(screen, ix, iy) {
     if (!screen || (screen.kind !== "html" && screen.kind !== "url")) return null;
     try {
@@ -517,6 +590,7 @@
         }
       }
       if (!chosen) chosen = target;
+      var motion = extractMotionInfo(chosen, doc);
       var r = chosen.getBoundingClientRect();
       var x = clamp(r.left, 0, screen.width);
       var y = clamp(r.top, 0, screen.height);
@@ -541,6 +615,7 @@
         ],
         route: route,
         viewport: screen.width + "x" + screen.height,
+        motion: motion,
       };
     } catch (e) {
       return null;
@@ -744,6 +819,94 @@
     }
   }
 
+  function isLiveScreen(screen) {
+    return !!screen && (screen.kind === "html" || screen.kind === "url");
+  }
+
+  function renderMotionControls() {
+    if (el.motionSpeed) el.motionSpeed.value = String(state.motionSpeed);
+    if (el.motionFreeze) {
+      el.motionFreeze.classList.toggle("frozen", state.motionPaused);
+      el.motionFreeze.setAttribute("aria-pressed", String(state.motionPaused));
+      var label = el.motionFreeze.querySelector("[data-i18n]");
+      if (label) {
+        var key = state.motionPaused ? "resume" : "freeze";
+        label.setAttribute("data-i18n", key);
+        label.textContent = t(key);
+      }
+    }
+    el.stage.classList.toggle("frozen", state.motionPaused && isLiveScreen(currentScreen()));
+  }
+
+  function stopMotionSync() {
+    if (motionSyncRaf) cancelAnimationFrame(motionSyncRaf);
+    motionSyncRaf = 0;
+  }
+
+  function syncMotionLoop() {
+    var shouldSync = isLiveScreen(currentScreen()) && (state.motionSpeed !== 1 || state.motionPaused);
+    if (!shouldSync) {
+      stopMotionSync();
+      return;
+    }
+    if (motionSyncRaf) return;
+    var tick = function () {
+      motionSyncRaf = 0;
+      if (!isLiveScreen(currentScreen()) || (state.motionSpeed === 1 && !state.motionPaused)) return;
+      applyMotionControl();
+      motionSyncRaf = requestAnimationFrame(tick);
+    };
+    motionSyncRaf = requestAnimationFrame(tick);
+  }
+
+  function applyMotionControl() {
+    try {
+      var doc = el.liveFrame && el.liveFrame.contentDocument;
+      if (!doc || !doc.getAnimations) return;
+      doc.getAnimations().forEach(function (anim) {
+        try {
+          if (anim.playbackRate !== state.motionSpeed) {
+            try {
+              anim.playbackRate = state.motionSpeed;
+            } catch (e) {
+              if (anim.updatePlaybackRate) anim.updatePlaybackRate(state.motionSpeed);
+            }
+          }
+          if (state.motionPaused) {
+            if (anim.playState === "running") {
+              anim.pause();
+              anim.__uiFixerPaused = true;
+            }
+          } else if (anim.__uiFixerPaused && anim.playState === "paused") {
+            anim.play();
+            delete anim.__uiFixerPaused;
+          }
+        } catch (e) {}
+      });
+    } catch (e) {}
+  }
+
+  function toggleMotionFreeze() {
+    if (!isLiveScreen(currentScreen())) return;
+    state.motionPaused = !state.motionPaused;
+    state.liveMode = state.motionPaused ? "annotate" : "interact";
+    applyMotionControl();
+    renderMotionControls();
+    renderTools();
+    renderOverlay();
+    syncMotionLoop();
+  }
+
+  function resetMotionFreeze() {
+    if (!state.motionPaused) return;
+    state.motionPaused = false;
+    state.liveMode = "interact";
+    applyMotionControl();
+    renderMotionControls();
+    renderTools();
+    syncMotionLoop();
+  }
+
   function syncLiveControls(screen) {
     if (!screen || (screen.kind !== "html" && screen.kind !== "url")) return;
     el.routeInput.readOnly = screen.kind === "html";
@@ -759,6 +922,7 @@
     var live = !!s && (s.kind === "html" || s.kind === "url");
     el.liveBar.hidden = !live;
     el.stage.classList.toggle("has-live", live);
+    renderMotionControls();
     el.viewport.classList.toggle("live-interact", live && state.liveMode === "interact");
     el.viewport.classList.toggle("live-annotate", live && state.liveMode === "annotate");
     el.overlay.style.pointerEvents = live && state.liveMode === "interact" ? "none" : "";
@@ -793,6 +957,7 @@
       syncLiveControls(s);
       fit();
     }
+    syncMotionLoop();
     el.hint.textContent = hintForTool(state.tool);
     renderOverlay();
   }
@@ -810,10 +975,14 @@
         doc.addEventListener("keydown", function (event) {
           if (event.metaKey || event.ctrlKey || event.altKey || (event.target && event.target.isContentEditable)) return;
           if (event.target && /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)) return;
-        if (event.key.toLowerCase() === "i" || event.key.toLowerCase() === "a") {
-          state.liveMode = event.key.toLowerCase() === "i" ? "interact" : "annotate";
-          renderTools();
-        }
+          if ((event.key === "f" || event.key === "F") && !state.popover && el.modal.hidden) {
+            toggleMotionFreeze();
+            return;
+          }
+          if (event.key.toLowerCase() === "i" || event.key.toLowerCase() === "a") {
+            state.liveMode = event.key.toLowerCase() === "i" ? "interact" : "annotate";
+            renderTools();
+          }
         });
         doc.addEventListener("wheel", function (event) {
           if (!event.ctrlKey && !event.metaKey) return;
@@ -825,9 +994,25 @@
           zoomTo(state.zoom * factor, frameRect.left - viewportRect.left + event.clientX * state.zoom, frameRect.top - viewportRect.top + event.clientY * state.zoom);
         }, { passive: false });
       }
+      if (doc && !doc.__uiFixerMotionBound) {
+        doc.__uiFixerMotionBound = true;
+        ["transitionrun", "transitionstart", "animationstart"].forEach(function (eventName) {
+          doc.addEventListener(eventName, applyMotionControl, true);
+        });
+      }
+      applyMotionControl();
+      syncMotionLoop();
     } catch (e) {}
   });
 
+  el.motionSpeed.addEventListener("change", function () {
+    var speed = Number(el.motionSpeed.value);
+    if (![1, 0.5, 0.25, 0.1].includes(speed)) return;
+    state.motionSpeed = speed;
+    applyMotionControl();
+    syncMotionLoop();
+  });
+  el.motionFreeze.addEventListener("click", toggleMotionFreeze);
   document.querySelectorAll("[data-live-mode]").forEach(function (button) {
     button.addEventListener("click", function () {
       state.liveMode = button.getAttribute("data-live-mode");
@@ -854,6 +1039,7 @@
     try {
       var parsed = /^https?:\/\//i.test(raw) ? new URL(raw) : new URL(raw.charAt(0) === "/" ? raw : "/" + raw, window.location.origin);
       if (parsed.pathname.startsWith("//") || parsed.pathname.startsWith("/\\")) return;
+      resetMotionFreeze();
       el.liveFrame.src = parsed.pathname + parsed.search + parsed.hash;
     } catch (e) {
       return;
@@ -866,6 +1052,7 @@
     }
   });
   el.liveReload.addEventListener("click", function () {
+    resetMotionFreeze();
     try {
       el.liveFrame.contentWindow.location.reload();
     } catch (e) {
@@ -1018,6 +1205,7 @@
         row.appendChild(node("span", null, Format.elementName(a.element) || t("noName")));
         card.appendChild(row);
       }
+      if (a.motion) card.appendChild(node("div", "card-motion", a.motion));
       if (a.tags && a.tags.length) {
         var tags = node("div", "card-tags");
         a.tags.forEach(function (t) {
@@ -1054,10 +1242,15 @@
   function selectScreen(id) {
     if (id === state.currentId) return;
     closePopover(true);
+    if (state.motionPaused) {
+      state.motionPaused = false;
+      applyMotionControl();
+    }
     state.currentId = id;
     state.liveMode = "interact";
     state.selectedId = null;
     state.hoverElement = null;
+    syncMotionLoop();
     renderAll();
   }
 
@@ -1123,6 +1316,10 @@
     a.id = newId();
     a.tags = a.tags || [];
     a.comment = a.comment || "";
+    a.motion = typeof a.motion === "string" ? a.motion.trim().slice(0, 500) : "";
+    if (a.motion && !a.tags.some(function (tag) { return translatedTag(tag, "en") === "Motion / Timing"; })) {
+      a.tags.push(translatedTag("Motion / Timing", state.lang));
+    }
     var screen = screenById(a.screenId);
     if (screen && (screen.kind === "html" || screen.kind === "url")) {
       a.route = screen.kind === "url" ? liveRoute() : undefined;
@@ -1149,6 +1346,8 @@
     else meta = a.rect[2] + " × " + a.rect[3] + " px";
     el.popMeta.textContent = meta;
     el.popMeta.title = meta;
+    el.popMotion.textContent = a.motion || "";
+    el.popMotion.hidden = !a.motion;
     renderPopoverTags();
     el.popText.value = a.comment || "";
     el.popover.hidden = false;
@@ -1563,7 +1762,7 @@
       state.hoverElement = null;
       el.hoverTag.hidden = true;
       if (found) {
-        addAnnotation({ screenId: s.id, kind: "element", rect: found.rect.slice(), element: elementMeta(found) });
+        addAnnotation({ screenId: s.id, kind: "element", rect: found.rect.slice(), element: elementMeta(found), motion: found.motion || "" });
       } else {
         addAnnotation({ screenId: s.id, kind: "pin", rect: [Math.round(o.x), Math.round(o.y), 0, 0], element: null });
       }
@@ -1684,7 +1883,7 @@
   // ------------------------------------------------------------------ keyboard
 
   function isTyping(target) {
-    return target && (target.tagName === "TEXTAREA" || target.tagName === "INPUT");
+    return target && (/^(TEXTAREA|INPUT|SELECT)$/.test(target.tagName) || target.isContentEditable);
   }
 
   document.addEventListener("keydown", function (e) {
@@ -1706,6 +1905,12 @@
     if (state.popover && e.key === "Escape") {
       e.preventDefault();
       closePopover(false);
+      return;
+    }
+    if ((e.key === "f" || e.key === "F") && !e.metaKey && !e.ctrlKey && !e.altKey &&
+        !state.popover && el.modal.hidden && isLiveScreen(currentScreen()) && !isTyping(e.target)) {
+      e.preventDefault();
+      toggleMotionFreeze();
       return;
     }
     if (isTyping(e.target)) return;
@@ -2171,6 +2376,7 @@
           comment: a.comment || "",
           route: a.route,
           viewport: a.viewport,
+          motion: a.motion || "",
         };
       });
   }

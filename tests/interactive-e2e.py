@@ -2,6 +2,7 @@
 """Headless Chrome coverage for interactive HTML, live proxy, static HTML, and responsive UI."""
 
 import os
+import json
 import re
 import subprocess
 import tempfile
@@ -186,6 +187,131 @@ def assert_live_annotation_alignment(page, selector):
     assert measurement["topDiff"] <= 2, measurement
 
 
+def assert_motion_control_flow(page):
+    frame = page.frame_locator("#liveFrame")
+    page.locator("#motionSpeed").select_option("0.25")
+    page.wait_for_function("""() => {
+      const doc = document.querySelector('#liveFrame').contentDocument;
+      return doc && doc.getAnimations().some(animation => animation.playState === 'running' && animation.playbackRate === 0.25);
+    }""")
+    page.locator("#motionSpeed").select_option("0.1")
+    page.wait_for_function("""() => {
+      const doc = document.querySelector('#liveFrame').contentDocument;
+      return doc && doc.getAnimations().some(animation => animation.playState === 'running' && animation.playbackRate === 0.1);
+    }""")
+    page.locator("#motionSpeed").select_option("0.25")
+    page.wait_for_function("""() => {
+      const doc = document.querySelector('#liveFrame').contentDocument;
+      return doc && doc.getAnimations().some(animation => animation.playState === 'running' && animation.playbackRate === 0.25);
+    }""")
+    frame.locator("[data-testid='tab-deployments']").click()
+    page.wait_for_timeout(80)
+    page.keyboard.press("f")
+    page.wait_for_function("""() => {
+      const button = document.querySelector('#motionFreeze');
+      const doc = document.querySelector('#liveFrame').contentDocument;
+      return button.getAttribute('aria-pressed') === 'true' &&
+        document.querySelector('.viewport').classList.contains('live-annotate') &&
+        doc.getAnimations().some(animation => animation.__uiFixerPaused && animation.playState === 'paused');
+    }""")
+    assert page.locator("#motionFreeze").inner_text().startswith("Resume")
+    page.locator("#motionFreeze").click()
+    page.wait_for_function("""() => {
+      const button = document.querySelector('#motionFreeze');
+      const doc = document.querySelector('#liveFrame').contentDocument;
+      return button.getAttribute('aria-pressed') === 'false' &&
+        document.querySelector('.viewport').classList.contains('live-interact') &&
+        doc.getAnimations().some(animation => animation.playState === 'running' && animation.playbackRate === 0.25);
+    }""")
+
+
+def create_motion_annotation(page):
+    frame = page.locator("#liveFrame")
+    page.locator("#motionFreeze").wait_for(state="visible")
+    page.locator("#motionSpeed").select_option("0.25")
+    page.frame_locator("#liveFrame").locator("[data-testid='tab-overview']").click()
+    page.evaluate("""() => {
+      const doc = document.querySelector('#liveFrame').contentDocument;
+      const target = doc.querySelector('[data-testid="metric-active"]');
+      target.style.animation = 'cardRise 1400ms cubic-bezier(0.22, 1, 0.36, 1) infinite';
+    }""")
+    page.wait_for_function("""() => {
+      const target = document.querySelector('#liveFrame').contentDocument.querySelector('[data-testid="metric-active"]');
+      return target.getAnimations().some(animation => animation.playState === 'running' && animation.animationName === 'cardRise');
+    }""")
+    page.keyboard.press("f")
+    page.wait_for_function("""() => document.querySelector('#motionFreeze').getAttribute('aria-pressed') === 'true'""")
+    click_live_element(page, '[data-testid="metric-active"]')
+    assert page.locator(".card-motion").count() == 1
+    card_motion = page.locator(".card-motion").inner_text()
+    assert "cardRise" in card_motion and "1400ms" in card_motion and "speed=0.25x" in card_motion and "frozen" in card_motion, card_motion
+
+
+def run_motion_review_e2e(browser):
+    # R2 and R3: motion controls and timing metadata on the live prototype.
+    proc, url, output = start_studio(["--html", "examples/demo/02_motion_prototype.html"])
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    errors = attach_error_checks(page)
+    try:
+        page.goto(url, wait_until="load")
+        page.locator("#liveFrame").wait_for(state="visible")
+        assert_motion_control_flow(page)
+        print("R2 PASS: 0.25x playback, F freeze to annotate, Resume to interact")
+
+        page.locator("#liveFrame").wait_for(state="visible")
+        create_motion_annotation(page)
+        english = export_markdown(page)
+        assert "- Motion:" in english
+        assert "Motion / Timing" in english
+        page.locator("#modalClose").click()
+        page.locator('[data-lang="ja"]').click()
+        japanese = export_markdown(page)
+        assert "- モーション:" in japanese
+        assert "動き・モーション" in japanese
+        assert page.locator("#motionFreeze").inner_text().startswith("再開")
+        feedback = json.loads((Path(output.name) / "feedback.json").read_text(encoding="utf-8"))
+        assert feedback["annotations"][0]["motion"]
+        assert len(feedback["annotations"][0]["motion"]) <= 500
+        page.locator("#modalClose").click()
+        page.locator("#motionFreeze").click()
+        assert page.locator("#motionFreeze").inner_text().startswith("一時停止")
+        assert page.locator("#motionFreeze").get_attribute("aria-pressed") == "false"
+        assert not errors, errors
+        print("R3 PASS: DOM selector, motion timing/easing, bilingual intent and export metadata")
+    finally:
+        page.close()
+        stop_studio(proc, output)
+
+    # R4: standalone file:// build retains the complete motion review workflow.
+    static_dir = tempfile.TemporaryDirectory(prefix="ui-fixer-motion-static-")
+    static_path = Path(static_dir.name) / "motion-prototype.html"
+    subprocess.run(
+        ["bun", "run", "src/cli.ts", "--html", "examples/demo/02_motion_prototype.html", "--build-static", str(static_path)],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    static_html = static_path.read_text(encoding="utf-8")
+    assert len(static_html.encode("utf-8")) < 250 * 1024
+    assert str(ROOT) not in static_html
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    errors = attach_error_checks(page)
+    try:
+        page.goto(static_path.as_uri(), wait_until="load")
+        page.locator("#liveFrame").wait_for(state="visible")
+        assert_motion_control_flow(page)
+        create_motion_annotation(page)
+        markdown = export_markdown(page)
+        assert "- Motion:" in markdown
+        assert "- Selector:" in markdown
+        assert not errors, errors
+        print("R4 PASS: file:// static prototype, slow motion, freeze, DOM snap and export; 0 browser errors")
+    finally:
+        page.close()
+        static_dir.cleanup()
+
+
 def run_e2e():
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True, executable_path=CHROME)
@@ -222,6 +348,8 @@ def run_e2e():
         finally:
             page.close()
             stop_studio(proc, output)
+
+        run_motion_review_e2e(browser)
 
         # R4: loopback proxy, same-origin POST, route navigation, and redirect block.
         upstream = start_upstream()

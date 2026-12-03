@@ -11,8 +11,8 @@
   };
   var KIND_LABEL = KIND_LABELS.ja;
   var TAGS_BY_LANG = {
-    en: ["Layout / Spacing", "Size", "Color / Style", "Copy / Text", "Visual Asset", "Remove"],
-    ja: ["位置・余白", "サイズ", "色・質感", "文言変更", "画像・素材", "削除"],
+    en: ["Layout / Spacing", "Size", "Color / Style", "Copy / Text", "Visual Asset", "Remove", "Motion / Timing"],
+    ja: ["位置・余白", "サイズ", "色・質感", "文言変更", "画像・素材", "削除", "動き・モーション"],
   };
   var TAGS = TAGS_BY_LANG.ja;
 
@@ -128,6 +128,7 @@
         }
         if (annotation.route) lines.push((japanese ? "- ルート: " : "- Route: ") + annotation.route);
         if (annotation.viewport) lines.push((japanese ? "- ビューポート: " : "- Viewport: ") + annotation.viewport);
+        if (annotation.motion) lines.push((japanese ? "- モーション: " : "- Motion: ") + annotation.motion);
         if (annotation.tags && annotation.tags.length) {
           lines.push((japanese ? "- 意図: " : "- Intent: ") + annotation.tags.join(", "));
         }

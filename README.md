@@ -94,6 +94,16 @@ The studio opens at `/__ui-fixer__/`. Use **Interact (I)** to operate the page a
 viewport presets resize the live stage; the Route field navigates within the proxied
 server. Element annotations include a CSS selector captured from the live DOM.
 
+### Motion review
+
+Live HTML and localhost screens include **Speed** controls from `1x` to `0.1x` and
+**Freeze / Resume (`F`)**. Freezing pauses current and newly started CSS transitions and
+animations, then switches to Annotate; resuming restores Interact. Snapped elements
+automatically capture available CSS transition/animation timing and easing in the popover,
+annotation card, and Markdown/JSON export under the **Motion / Timing** intent tag. Try the
+self-contained motion prototype at
+[`examples/demo/02_motion_prototype.html`](examples/demo/02_motion_prototype.html).
+
 The proxy accepts only `localhost`, `127.0.0.1`, and `::1` upstream URLs, and blocks
 redirects to any other origin. It strips `X-UI-Fixer-Token` before forwarding requests.
 The studio removes the token from `window.__UI_FIXER__` after reading it, so scripts in
@@ -110,6 +120,7 @@ the same-origin preview iframe cannot access it.
 | Rectangle tool | `R` |
 | Square 1:1 tool | `S` |
 | Hand / Pan tool | `H` |
+| Freeze / resume live motion | `F` |
 | Lock a rectangle to a square | Hold `Shift` while dragging |
 | Pan with a mouse or trackpad | Hold `Space` and drag; middle-button drag also works |
 | Save the annotation popover | `Cmd+Enter` or `Ctrl+Enter` |

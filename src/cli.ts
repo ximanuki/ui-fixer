@@ -509,6 +509,7 @@ export interface Annotation {
   comment?: string;
   route?: string;
   viewport?: string;
+  motion?: string;
 }
 
 const KINDS = new Set(["element", "pin", "rect", "square"]);
@@ -545,6 +546,7 @@ function sanitizeAnnotations(input: unknown): Annotation[] {
       comment: typeof a.comment === "string" ? a.comment.slice(0, 20000) : "",
       route: typeof a.route === "string" ? a.route.slice(0, 500) : undefined,
       viewport: typeof a.viewport === "string" ? a.viewport.slice(0, 40) : undefined,
+      motion: typeof a.motion === "string" ? a.motion.trim().slice(0, 500) : "",
     };
   });
 }

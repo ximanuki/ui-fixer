@@ -469,6 +469,8 @@ body.dragging-file .dropzone {
 
 .stage {
   grid-area: stage;
+  display: flex;
+  flex-direction: column;
   position: relative;
   min-width: 0;
   min-height: 0;
@@ -477,21 +479,23 @@ body.dragging-file .dropzone {
 }
 
 .live-bar {
-  position: absolute;
+  position: relative;
   z-index: 5;
-  inset: 0 0 auto;
-  min-height: 42px;
+  flex: none;
+  height: auto;
+  min-height: 40px;
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 5px 10px;
-  overflow: hidden;
+  flex-wrap: wrap;
   background: rgba(13, 17, 16, 0.96);
   border-bottom: 1px solid var(--line);
 }
 
-.live-bar[hidden] {
-  display: none;
+.live-bar[hidden],
+[hidden] {
+  display: none !important;
 }
 
 .live-mode {
@@ -554,6 +558,42 @@ body.dragging-file .dropzone {
   font-size: 11px;
 }
 
+.motion-control {
+  flex: none;
+}
+
+.live-freeze-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 28px;
+  flex: none;
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.live-freeze-btn:hover {
+  border-color: var(--line-2);
+}
+
+.live-freeze-btn.frozen {
+  border-color: rgba(252, 211, 77, 0.75);
+  background: rgba(252, 211, 77, 0.14);
+  color: var(--amber);
+}
+
+.live-freeze-btn.frozen kbd {
+  color: var(--amber);
+  border-color: rgba(252, 211, 77, 0.4);
+}
+
 .viewport-control {
   flex: none;
 }
@@ -571,13 +611,11 @@ body.dragging-file .dropzone {
   padding: 5px 8px;
 }
 
-.stage.has-live .viewport {
-  inset: 42px 0 0;
-}
-
 .viewport {
-  position: absolute;
-  inset: 0;
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  inset: auto;
   overflow: hidden;
   cursor: crosshair;
   touch-action: none;
@@ -830,6 +868,16 @@ body.dragging-file .dropzone {
   text-overflow: ellipsis;
 }
 
+.popover-motion {
+  color: var(--amber);
+  font: 10.5px/1.45 var(--mono);
+  overflow-wrap: anywhere;
+}
+
+.popover-motion[hidden] {
+  display: none;
+}
+
 .badge {
   display: inline-grid;
   place-items: center;
@@ -1038,6 +1086,13 @@ body.dragging-file .dropzone {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.card-motion {
+  margin-top: 6px;
+  color: var(--amber);
+  font: 10.5px/1.45 var(--mono);
+  overflow-wrap: anywhere;
 }
 
 .card-tags {
@@ -1671,16 +1726,10 @@ body.dragging-file .dropzone {
 
 @media (max-width: 720px) {
   .live-bar {
-    min-height: 77px;
-    height: 77px;
     align-content: center;
     flex-wrap: wrap;
     gap: 4px 6px;
     padding: 4px 6px;
-  }
-
-  .stage.has-live .viewport {
-    inset: 77px 0 0;
   }
 
   .live-control > span {

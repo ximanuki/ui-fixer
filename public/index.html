@@ -104,6 +104,17 @@
               <option value="390x844">Mobile 390×844</option>
             </select>
           </label>
+          <label class="live-control motion-control"><span data-i18n="speed">Speed</span>
+            <select id="motionSpeed" aria-label="Motion speed">
+              <option value="1">1x</option>
+              <option value="0.5">0.5x</option>
+              <option value="0.25">0.25x</option>
+              <option value="0.1">0.1x</option>
+            </select>
+          </label>
+          <button type="button" class="live-freeze-btn" id="motionFreeze" aria-pressed="false">
+            <span data-i18n="freeze">Freeze</span><kbd>F</kbd>
+          </button>
           <label class="live-control route-control"><span data-i18n="route">Route</span><input id="routeInput" type="text" /></label>
           <button type="button" class="text-btn live-reload" id="liveReload" data-i18n="reload">Reload</button>
         </div>
@@ -125,6 +136,7 @@
             <span class="popover-kind" id="popKind">Element</span>
             <span class="popover-meta" id="popMeta"></span>
           </div>
+          <div class="popover-motion" id="popMotion" hidden></div>
           <div class="tags" id="popTags"></div>
           <textarea id="popText" rows="4" placeholder="Describe the UI change you want..." data-i18n-placeholder="commentPlaceholder"></textarea>
           <div class="popover-actions">

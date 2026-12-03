@@ -292,8 +292,8 @@ describe("bilingual formatter", () => {
   });
 
   test("exposes the requested intent tags and bilingual kinds", () => {
-    expect(getTags("en")).toEqual(["Layout / Spacing", "Size", "Color / Style", "Copy / Text", "Visual Asset", "Remove"]);
-    expect(getTags("ja")).toEqual(["位置・余白", "サイズ", "色・質感", "文言変更", "画像・素材", "削除"]);
+    expect(getTags("en")).toEqual(["Layout / Spacing", "Size", "Color / Style", "Copy / Text", "Visual Asset", "Remove", "Motion / Timing"]);
+    expect(getTags("ja")).toEqual(["位置・余白", "サイズ", "色・質感", "文言変更", "画像・素材", "削除", "動き・モーション"]);
     expect(KIND_LABELS.en).toEqual({ element: "Element", pin: "Pin", rect: "Rectangle", square: "Square" });
     expect(KIND_LABELS.ja).toEqual({ element: "要素", pin: "ピン", rect: "矩形", square: "正方形" });
   });
@@ -327,6 +327,27 @@ describe("bilingual formatter", () => {
     expect(japanese).toContain("localhost — ライブ URL");
     expect(japanese).toContain("- ルート: /home");
     expect(japanese).toContain("- ビューポート: 390x844");
+  });
+
+  test("formats motion timing metadata in both languages", () => {
+    const annotation = {
+      id: "motion1",
+      n: 1,
+      screenId: "html:demo",
+      kind: "element",
+      rect: [4, 8, 120, 32],
+      motion: "transform 380ms cubic-bezier(0.34, 1.45, 0.64, 1) running 42% · speed=0.25x · frozen",
+      tags: ["Motion / Timing"],
+      comment: "",
+    };
+    const screens = [{ id: "html:demo", name: "demo.html", width: 820, height: 1180, kind: "html" }];
+    expect(buildMarkdown({ screens, annotations: [annotation] })).toContain("- Motion: transform 380ms");
+    const japanese = buildMarkdown({
+      lang: "ja",
+      screens,
+      annotations: [{ ...annotation, tags: ["動き・モーション"] }],
+    });
+    expect(japanese).toContain("- モーション: transform 380ms");
   });
 });
 
@@ -542,6 +563,7 @@ describe("server", () => {
         comment: "右へ 8px\n余白を揃える",
         route: "/settings?tab=profile",
         viewport: "820x1180",
+        motion: "opacity 180ms ease running 50% · speed=0.25x · frozen",
       },
       { id: "a2", n: 2, screenId: "dir:01_main.png", kind: "square", rect: [60, 10, 40, 40], tags: [], comment: "" },
       { id: "a3", n: 3, screenId: "dir:02_plain.png", kind: "pin", rect: [32, 24, 0, 0], tags: ["削除"], comment: "消す" },
@@ -568,6 +590,7 @@ describe("server", () => {
     expect(md).toContain("- 意図: 位置・余白");
     expect(md).toContain("- ルート: /settings?tab=profile");
     expect(md).toContain("- ビューポート: 820x1180");
+    expect(md).toContain("- モーション: opacity 180ms ease running 50% · speed=0.25x · frozen");
     expect(md).toContain("  > 右へ 8px\n  > 余白を揃える");
     expect(md).toContain("### #2 正方形");
     expect(md).toContain("### #3 ピン");
@@ -581,6 +604,7 @@ describe("server", () => {
     expect(json.annotations[0].element.label).toBe("Send");
     expect(json.annotations[0].route).toBe("/settings?tab=profile");
     expect(json.annotations[0].viewport).toBe("820x1180");
+    expect(json.annotations[0].motion).toBe("opacity 180ms ease running 50% · speed=0.25x · frozen");
     expect(json.lang).toBe("ja");
 
     for (const file of ["annotated/01_main_annotated.png", "annotated/02_plain_annotated.png", "crops/a1.png", "crops/a3.png"]) {
@@ -848,6 +872,23 @@ describe("--build-static", () => {
     expect(config.screens[0]).toMatchObject({ kind: "html", html: "<!doctype html><button>Open</button>", url: "", width: 820 });
     expect(html).not.toContain(prototypeDir);
     expect(() => parseArgs(["--url", "http://localhost:3000", "--build-static", target])).toThrow(UsageError);
+  });
+
+  test("builds the self-contained motion prototype without path leaks or emoji", () => {
+    const repository = resolve(import.meta.dir, "..");
+    const source = join(repository, "examples", "demo", "02_motion_prototype.html");
+    const target = join(root, "motion-prototype-static.html");
+    const result = buildStatic(parseArgs(["--html", source, "--build-static", target]));
+    const html = readFileSync(target, "utf8");
+    expect(result.bytes).toBeLessThan(250 * 1024);
+    expect(html).not.toContain(source);
+    expect(html).not.toMatch(/\p{Extended_Pictographic}/u);
+    const marker = '<script id="ui-fixer-config">window.__UI_FIXER__ = ';
+    const start = html.indexOf(marker) + marker.length;
+    const config = JSON.parse(html.slice(start, html.indexOf(";</script>", start)));
+    expect(config.screens[0].html).toContain("data-testid=\"live-status\"");
+    expect(config.screens[0].html).toContain("Motion Spec");
+    expect(config.screens[0].html).toContain("cubic-bezier(0.34, 1.56, 0.64, 1)");
   });
 
   test("embeds HTML files found in a directory alongside image data URLs", () => {
