@@ -1042,9 +1042,9 @@ describe("version flags", () => {
 
 describe("static assets", () => {
   test("include the responsive viewport, pan tool, tablet fit, favicon, and mobile drawer controls", () => {
-    const html = readFileSync(join(import.meta.dir, "../public/index.html"), "utf8");
-    const css = readFileSync(join(import.meta.dir, "../public/style.css"), "utf8");
-    const app = readFileSync(join(import.meta.dir, "../public/app.js"), "utf8");
+    const html = readFileSync(join(import.meta.dir, "../public/index.html"), "utf8").replace(/\r\n/g, "\n");
+    const css = readFileSync(join(import.meta.dir, "../public/style.css"), "utf8").replace(/\r\n/g, "\n");
+    const app = readFileSync(join(import.meta.dir, "../public/app.js"), "utf8").replace(/\r\n/g, "\n");
     expect(html).toContain('name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"');
     expect(html).toContain('rel="icon"');
     expect(html).toContain('id="tabletFit"');
