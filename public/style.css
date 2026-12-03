@@ -235,6 +235,10 @@ kbd {
   flex: none;
 }
 
+.icon-btn.tablet-fit {
+  display: none;
+}
+
 .drawer-scrim {
   position: fixed;
   inset: 0;
@@ -1140,6 +1144,10 @@ body.dragging-file .dropzone {
     display: none;
   }
 
+  .icon-btn.tablet-fit {
+    display: grid;
+  }
+
   .lang-toggle {
     margin-left: auto;
   }
@@ -1447,7 +1455,8 @@ body.dragging-file .dropzone {
     display: none;
   }
 
-  #popText {
+  #popText,
+  .modal textarea {
     font-size: 16px;
   }
 }
@@ -1492,5 +1501,15 @@ body.dragging-file .dropzone {
     bottom: 6px;
     font-size: 11px;
     padding: 4px 10px;
+  }
+}
+
+@media (max-width: 720px) and (max-height: 500px) {
+  .app {
+    grid-template-rows: 44px minmax(0, 1fr) auto;
+  }
+
+  .popover {
+    max-height: calc(100dvh - 112px);
   }
 }

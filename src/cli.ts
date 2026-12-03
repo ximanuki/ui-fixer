@@ -8,7 +8,7 @@
  * The server binds to 127.0.0.1 only. Every POST needs the per-run X-UI-Fixer-Token header,
  * and every file it reads or writes must resolve inside --dir or --out.
  */
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
   existsSync,
   lstatSync,
@@ -409,6 +409,10 @@ function safeStem(text: string): string {
   return (stem || "screen").slice(0, 120);
 }
 
+function hashKey(prefix: string, seed: string): string {
+  return `ui-fixer:${prefix}:${createHash("sha256").update(seed).digest("hex").slice(0, 16)}`;
+}
+
 // ---------------------------------------------------------------------------
 // HTML
 
@@ -455,6 +459,7 @@ export function buildStatic(options: Options): { path: string; screens: number; 
     const data = readFileSync(path).toString("base64");
     return { ...screen, url: `data:${MIME[ext]};base64,${data}` };
   });
+  const staticSeed = `${options.title}\0${screens.map((s) => `${s.name}:${s.width}x${s.height}`).join("\0")}`;
   const html = renderIndex(
     {
       mode: "static",
@@ -463,7 +468,7 @@ export function buildStatic(options: Options): { path: string; screens: number; 
       screens,
       lang: options.lang,
       langExplicit: options.langExplicit,
-      storageKey: `ui-fixer:${options.dir}`,
+      storageKey: hashKey("static", staticSeed),
     },
     null,
     true,
@@ -555,7 +560,7 @@ export function startServer(options: Options): RunningServer {
                 token,
                 lang: options.lang,
                 langExplicit: options.langExplicit,
-                storageKey: `ui-fixer:${options.out}`,
+                storageKey: hashKey("session", options.out),
               },
               nonce,
               false,
@@ -567,6 +572,9 @@ export function startServer(options: Options): RunningServer {
                 "content-security-policy": `default-src 'self'; script-src 'self' 'nonce-${nonce}'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`,
               },
             });
+          }
+          if (url.pathname === "/favicon.ico") {
+            return new Response(null, { status: 204, headers: SECURITY_HEADERS });
           }
           const asset = { "/style.css": "text/css", "/app.js": "text/javascript", "/format.js": "text/javascript" }[
             url.pathname

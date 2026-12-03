@@ -542,7 +542,7 @@
     var s = currentScreen();
     if (!s) return;
     var v = viewportSize();
-    var pad = 48;
+    var pad = Math.min(48, Math.max(12, Math.round(Math.min(v.w, v.h) * 0.06)));
     state.zoom = clamp(Math.min((v.w - pad * 2) / s.width, (v.h - pad * 2) / s.height), 0.05, 2);
     state.panX = Math.round((v.w - s.width * state.zoom) / 2);
     state.panY = Math.round((v.h - s.height * state.zoom) / 2);
@@ -1600,7 +1600,9 @@
     button.addEventListener("click", closeDrawers);
   });
   el.drawerScrim.addEventListener("click", closeDrawers);
-  document.querySelector('[data-action="fit"]').addEventListener("click", fit);
+  document.querySelectorAll('[data-action="fit"]').forEach(function (button) {
+    button.addEventListener("click", fit);
+  });
   document.querySelector('[data-action="export"]').addEventListener("click", function () {
     el.exportBtn.click();
   });
@@ -1925,7 +1927,9 @@
     try {
       el.modalText.focus();
       el.modalText.select();
-      return document.execCommand("copy");
+      var ok = document.execCommand("copy");
+      if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) el.modalText.blur();
+      return ok;
     } catch (e) {
       return false;
     }
@@ -1942,6 +1946,11 @@
     document.body.appendChild(a);
     a.click();
     a.remove();
+    if (String(href).indexOf("blob:") === 0) {
+      setTimeout(function () {
+        URL.revokeObjectURL(href);
+      }, 1000);
+    }
   }
 
   function textHref(text, type) {
@@ -2013,8 +2022,9 @@
   }
 
   function dirOf(path) {
-    var i = String(path || "").lastIndexOf("/");
-    return i > 0 ? path.slice(0, i) : path || "";
+    var text = String(path || "");
+    var i = Math.max(text.lastIndexOf("/"), text.lastIndexOf("\\"));
+    return i > 0 ? text.slice(0, i) : text;
   }
 
   function showModal(result) {
@@ -2059,10 +2069,12 @@
       });
     }
     el.modal.hidden = false;
-    setTimeout(function () {
-      el.modalText.focus();
-      el.modalText.select();
-    }, 0);
+    if (!(window.matchMedia && window.matchMedia("(pointer: coarse)").matches)) {
+      setTimeout(function () {
+        el.modalText.focus();
+        el.modalText.select();
+      }, 0);
+    }
   }
 
   function closeModal() {

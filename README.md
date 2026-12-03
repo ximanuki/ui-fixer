@@ -11,33 +11,42 @@ Cursor, OpenCode Go, or another coding agent.
 
 ## Quick start
 
-Install [Bun](https://bun.sh/), then run:
+UI Fixer requires [Bun](https://bun.sh/) (`>= 1.1.0`; it uses Bun APIs directly rather than Node.js and installs zero external npm dependencies). Run it directly from GitHub:
 
 ```sh
-bunx ui-fixer ./screenshots
+bunx github:ximanuki/ui-fixer ./screenshots
 ```
 
-Or run from a source checkout:
+Or clone the repository and try the bundled sample dashboard right away:
+
+```sh
+git clone https://github.com/ximanuki/ui-fixer.git
+cd ui-fixer
+bun run src/cli.ts ./examples/demo
+```
+
+Specify `--lang en` or `--lang ja` to set the initial interface language:
 
 ```sh
 bun run src/cli.ts --dir ./screenshots --lang en
 bun run src/cli.ts ./screenshots --lang ja
 ```
 
-UI Fixer runs on **macOS, Windows, and Linux** via [Bun](https://bun.sh/), with automatic
-modifier labels (`Cmd` on macOS, `Ctrl` on Windows and Linux), and works with both
-trackpads and standard mice. It serves only on `127.0.0.1` and opens a browser when run
-in an interactive terminal. Add `--no-open` to disable that behavior. Use `--out ./report`
-to choose where session data and exports are saved.
+UI Fixer runs on **macOS, Windows, and Linux** with automatic modifier labels (`Cmd` on
+macOS, `Ctrl` on Windows and Linux), and works with both trackpads and standard mice. It
+serves strictly on `127.0.0.1` for security and opens a browser when run in an interactive
+terminal. Add `--no-open` to disable auto-opening, or `--out ./report` to choose where
+session data and exports are saved.
 
-Create a portable, self-contained studio file with:
+To review on a separate phone or tablet (without exposing the local server on your network),
+build a portable, self-contained HTML file:
 
 ```sh
 bun run src/cli.ts --dir ./screenshots --build-static report.html
 ```
 
-The HTML file works locally without a server. Static exports remain in the browser until
-downloaded.
+The HTML file works locally without a server. Static exports stay in browser storage
+until downloaded.
 
 ## Smartphone and tablet support
 

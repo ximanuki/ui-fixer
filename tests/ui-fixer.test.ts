@@ -311,8 +311,12 @@ describe("server", () => {
     const html = await res.text();
     expect(html).toContain("window.__UI_FIXER__");
     expect(html).toContain(server.token);
+    expect(html).toContain('"storageKey":"ui-fixer:session:');
+    expect(html).not.toContain(out);
     expect(html).toContain("<title>Test Fixer</title>");
     expect(html).toContain('src="app.js"');
+    const faviconRes = await fetch(new URL("/favicon.ico", server.url));
+    expect(faviconRes.status).toBe(204);
     for (const asset of ["app.js", "style.css", "format.js"]) {
       const assetRes = await fetch(new URL(asset, server.url));
       expect(assetRes.status).toBe(200);
@@ -619,8 +623,40 @@ describe("--build-static", () => {
     expect(html).toContain("--accent");
     // The symlinked file outside --dir is not embedded.
     if (linkCreated) expect(html).not.toContain(makePng(10, 10).toString("base64"));
-    // Config JSON cannot close the script element.
+    // Config JSON cannot close the script element or leak local directory paths.
     expect(html).not.toContain("Static <Fixer>");
+    expect(html).not.toContain(dir);
+    expect(html).toContain('"storageKey":"ui-fixer:static:');
+  });
+
+  test("handles an empty screenshots directory cleanly", async () => {
+    const emptyDir = join(root, "empty-shots");
+    const emptyOut = join(root, "empty-session");
+    mkdirSync(emptyDir, { recursive: true });
+    const emptyServer = startServer({
+      dir: emptyDir,
+      out: emptyOut,
+      title: "Empty",
+      port: 0,
+      open: false,
+      buildStatic: null,
+      lang: "en",
+      langExplicit: false,
+    });
+    try {
+      const res = await fetch(new URL("/api/screens", emptyServer.url));
+      expect(res.status).toBe(200);
+      expect((await res.json()).screens).toEqual([]);
+    } finally {
+      emptyServer.stop();
+    }
+    const target = join(root, "empty-static.html");
+    const proc = Bun.spawn([process.execPath, "run", SCRIPT, "--dir", emptyDir, "--build-static", target], {
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    expect(await proc.exited).toBe(0);
+    expect(readFileSync(target, "utf8")).toContain('"screens":[]');
   });
 
   test("exits non-zero without --dir", async () => {
@@ -641,10 +677,12 @@ describe("version flags", () => {
 });
 
 describe("static assets", () => {
-  test("include the responsive viewport, pan tool, and mobile drawer controls", () => {
+  test("include the responsive viewport, pan tool, tablet fit, favicon, and mobile drawer controls", () => {
     const html = readFileSync(join(import.meta.dir, "../public/index.html"), "utf8");
     const css = readFileSync(join(import.meta.dir, "../public/style.css"), "utf8");
     expect(html).toContain('name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"');
+    expect(html).toContain('rel="icon"');
+    expect(html).toContain('id="tabletFit"');
     expect(html).toContain('data-tool="pan"');
     expect(html).toContain('data-drawer-open="screens"');
     expect(html).toContain('data-drawer-open="notes"');
@@ -655,11 +693,26 @@ describe("static assets", () => {
       expect(css).toContain(`env(safe-area-inset-${edge})`);
     }
     expect(css).toContain("#popText");
+    expect(css).toContain(".modal textarea");
     expect(css).toContain("font-size: 16px");
     expect(css).toContain("@media (pointer: coarse), (max-width: 720px)");
     expect(css).toContain(".popover kbd");
     expect(css).toContain(".icon-btn.drawer-close");
+    expect(css).toContain(".icon-btn.tablet-fit");
     expect(css).toContain("@media (max-height: 500px)");
+    expect(css).toContain("@media (max-width: 720px) and (max-height: 500px)");
+    if (process.platform !== "win32") {
+      expect((statSync(SCRIPT).mode & 0o111) !== 0).toBe(true);
+    }
+  });
+
+  test("parse cleanly as browser/adapter JavaScript with Bun.Transpiler", () => {
+    const transpiler = new Bun.Transpiler({ loader: "js" });
+    for (const rel of ["../public/app.js", "../public/format.js", "../adapters/playwright-elements.mjs"]) {
+      const code = readFileSync(join(import.meta.dir, rel), "utf8");
+      expect(() => transpiler.transformSync(code)).not.toThrow();
+    }
+    expect(() => transpiler.transformSync("function broken( {")).toThrow();
   });
 
   test("contain no emoji", () => {

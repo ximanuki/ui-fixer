@@ -3,6 +3,27 @@
   "version": "0.1.0",
   "license": "MIT",
   "description": "Zero-dependency local screenshot annotation studio that exports structured UI fix instructions for AI coding agents.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ximanuki/ui-fixer.git"
+  },
+  "homepage": "https://github.com/ximanuki/ui-fixer#readme",
+  "bugs": {
+    "url": "https://github.com/ximanuki/ui-fixer/issues"
+  },
+  "keywords": [
+    "ui",
+    "screenshot",
+    "annotation",
+    "visual-feedback",
+    "ai-coding",
+    "playwright",
+    "bun",
+    "cli"
+  ],
+  "engines": {
+    "bun": ">=1.1.0"
+  },
   "bin": {
     "ui-fixer": "./src/cli.ts"
   },
@@ -18,6 +39,6 @@
   "scripts": {
     "start": "bun run src/cli.ts",
     "test": "bun test",
-    "check": "node --check public/app.js && node --check public/format.js && node --check adapters/playwright-elements.mjs && bun test"
+    "check": "bun test"
   }
 }

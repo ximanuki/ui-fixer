@@ -11,26 +11,34 @@ Codex、Antigravity、Cursor、OpenCode Go などと組み合わせて使えま�
 
 ## クイックスタート
 
-[Bun](https://bun.sh/) をインストールし、次のコマンドを実行します。
+[Bun](https://bun.sh/)（`>= 1.1.0`。Bun の API で直接動作するため Node.js 単体では動作せず、外部 npm 依存もゼロです）をインストールし、GitHub から直接実行できます。
 
 ```sh
-bunx ui-fixer ./screenshots
+bunx github:ximanuki/ui-fixer ./screenshots
 ```
 
-ソースから起動する場合:
+リポジトリをクローンして、同梱のサンプル画面をすぐに試すこともできます。
+
+```sh
+git clone https://github.com/ximanuki/ui-fixer.git
+cd ui-fixer
+bun run src/cli.ts ./examples/demo
+```
+
+起動時の表示言語を指定する場合:
 
 ```sh
 bun run src/cli.ts --dir ./screenshots --lang en
 bun run src/cli.ts ./screenshots --lang ja
 ```
 
-macOS / Windows / Linux に対応しており（[Bun](https://bun.sh/) 上で動作し、macOS では `⌘`、
-Windows / Linux では `Ctrl` 表記へ自動切替）、トラックパッドでも通常のマウスでも操作
-できます。サーバーは `127.0.0.1` だけで待ち受けます。対話型ターミナルではブラウザーを
-開きます。自動で開かない場合は `--no-open`、保存先を変える場合は `--out ./report` を
-指定します。
+macOS / Windows / Linux に対応しており（macOS では `⌘`、Windows / Linux では `Ctrl`
+表記へ自動切替）、トラックパッドでも通常のマウスでも操作できます。サーバーはセキュリティ上
+`127.0.0.1` のみで待ち受け、対話型ターミナルではブラウザーを開きます。自動で開かない
+場合は `--no-open`、保存先を変える場合は `--out ./report` を指定してください。
 
-サーバーなしで使える HTML を作るには:
+ローカルサーバーをネットワークへ公開せず、別のスマートフォンやタブレット実機で確認したい
+場合は、自己完結型の単一 HTML ファイルを生成します。
 
 ```sh
 bun run src/cli.ts --dir ./screenshots --build-static report.html
@@ -91,6 +99,25 @@ await captureWithElements(page, "dashboard.png", { fullPage: true });
 
 Web、macOS、iOS、Flutter、Figma から作成する方法は
 [スキーマと作成ガイド](adapters/ELEMENTS_SCHEMA.md)を参照してください。
+
+## 出力プロンプト例
+
+```md
+【UI Fixer 修正指示】
+対象: Product Dashboard
+作成: 2026-12-04T10:00:00.000Z
+注釈: 1 件 / 画面 1 枚
+座標: 画像の左上を原点とする実ピクセル [x, y, w, h] と、画像サイズに対する % [x, y, w, h]
+
+## dashboard.png (1440 × 900 px)
+
+### #1 要素 — button「Save changes」
+- 座標: [1180, 24, 132, 40] px / [81.94%, 2.67%, 9.17%, 4.44%]
+- 要素: role=button / label=Save changes / identifier=save-button
+- 意図: 位置・余白
+- コメント:
+  > ボタンをページタイトルの右端に合わせてください。
+```
 
 ## セキュリティとプライバシー
 
