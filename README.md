@@ -41,12 +41,14 @@ downloaded.
 
 ## Smartphone and tablet support
 
-The studio adapts to phones and tablets on iOS, iPadOS, and Android. Phones use a compact
-top bar, a pinned bottom tool dock, and slide-up Screens and Notes sheets. Tablets use a
-full-width stage with slide-over Screens and Notes drawers. Touch gestures support
-two-finger pinch-zoom and pan; select the Hand/Pan tool or press `H` to pan with one
-finger or pointer. The layouts are especially useful for reviewing a `--build-static`
-single-file HTML export directly on a mobile device.
+The studio adapts to **both portrait and landscape orientations** on phones and tablets
+across iOS, iPadOS, and Android, automatically refitting the canvas on rotation and
+compacting controls on short landscape viewports. Phones use a compact top bar, a pinned
+bottom tool dock, and slide-up Screens and Notes sheets. Tablets use a full-width stage
+with slide-over Screens and Notes drawers (and compact side-by-side panels in wider tablet
+landscape). Touch gestures support two-finger pinch-zoom and pan; select the Hand/Pan tool
+or press `H` to pan with one finger or pointer. The layouts are especially useful for
+reviewing a `--build-static` single-file HTML export directly on a mobile device.
 
 ## Features
 

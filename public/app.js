@@ -170,6 +170,7 @@
   var pinchEndedCooldown = false;
   var openDrawer = null;
   var layoutBreakpoint = null;
+  var isLandscape = window.innerWidth > window.innerHeight;
   var imageCache = {};
   var activeToastRenderer = null;
   var statusMessage = null;
@@ -1410,8 +1411,11 @@
 
   window.addEventListener("resize", function () {
     var nextBreakpoint = window.innerWidth <= 720 ? "phone" : window.innerWidth <= 1024 ? "tablet" : "desktop";
-    if (layoutBreakpoint !== nextBreakpoint) {
+    var nextLandscape = window.innerWidth > window.innerHeight;
+    if (layoutBreakpoint !== nextBreakpoint || isLandscape !== nextLandscape) {
       layoutBreakpoint = nextBreakpoint;
+      isLandscape = nextLandscape;
+      if (nextBreakpoint === "desktop") closeDrawers();
       fit();
     }
     renderOverlay();
@@ -1419,6 +1423,9 @@
   });
   layoutBreakpoint = window.innerWidth <= 720 ? "phone" : window.innerWidth <= 1024 ? "tablet" : "desktop";
   window.addEventListener("orientationchange", function () {
+    layoutBreakpoint = window.innerWidth <= 720 ? "phone" : window.innerWidth <= 1024 ? "tablet" : "desktop";
+    isLandscape = window.innerWidth > window.innerHeight;
+    if (layoutBreakpoint === "desktop") closeDrawers();
     fit();
     renderOverlay();
     positionPopover();

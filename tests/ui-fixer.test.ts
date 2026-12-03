@@ -658,6 +658,8 @@ describe("static assets", () => {
     expect(css).toContain("font-size: 16px");
     expect(css).toContain("@media (pointer: coarse), (max-width: 720px)");
     expect(css).toContain(".popover kbd");
+    expect(css).toContain(".icon-btn.drawer-close");
+    expect(css).toContain("@media (max-height: 500px)");
   });
 
   test("contain no emoji", () => {
