@@ -476,6 +476,110 @@ body.dragging-file .dropzone {
   background: radial-gradient(circle at 1px 1px, #1a201e 1px, transparent 0) 0 0 / 22px 22px, var(--bg);
 }
 
+.live-bar {
+  position: absolute;
+  z-index: 5;
+  inset: 0 0 auto;
+  min-height: 42px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  overflow: hidden;
+  background: rgba(13, 17, 16, 0.96);
+  border-bottom: 1px solid var(--line);
+}
+
+.live-bar[hidden] {
+  display: none;
+}
+
+.live-mode {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel);
+}
+
+.live-mode-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 3px 7px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.live-mode-button.active {
+  color: var(--ink);
+  background: var(--line);
+}
+
+.live-mode-button kbd {
+  color: inherit;
+  opacity: 0.7;
+}
+
+.live-control {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.live-control select,
+.live-control input {
+  min-width: 0;
+  height: 28px;
+  padding: 3px 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  outline: none;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  font-size: 11px;
+}
+
+.viewport-control {
+  flex: none;
+}
+
+.route-control {
+  flex: 1 1 150px;
+}
+
+.route-control input {
+  width: 100%;
+}
+
+.live-reload {
+  flex: none;
+  padding: 5px 8px;
+}
+
+.stage.has-live .viewport {
+  inset: 42px 0 0;
+}
+
+.stage.has-live .overlay {
+  top: 42px;
+  height: calc(100% - 42px);
+}
+
 .viewport {
   position: absolute;
   inset: 0;
@@ -518,8 +622,55 @@ body.dragging-file .dropzone {
   background: repeating-conic-gradient(#151a19 0% 25%, #111514 0% 50%) 0 0 / 16px 16px;
 }
 
+.live-frame {
+  display: block;
+  position: absolute;
+  top: 0;
+  left: 0;
+  border: 0;
+  background: #fff;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45), 0 0 0 1px var(--line);
+}
+
+.live-frame[hidden],
+.world img[hidden] {
+  display: none;
+}
+
+.viewport.live-interact .live-frame {
+  pointer-events: auto;
+}
+
+.viewport.live-interact.tool-pan .live-frame,
+.viewport.live-interact.space .live-frame {
+  pointer-events: none;
+}
+
+.viewport.live-interact .overlay,
+.viewport.live-interact .overlay * {
+  pointer-events: none;
+}
+
+.viewport.live-annotate .live-frame {
+  pointer-events: none;
+}
+
+.viewport.live-interact {
+  cursor: default;
+}
+
 .world.pixelated img {
   image-rendering: pixelated;
+}
+
+.thumb-live {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1.5;
+  color: var(--accent);
+  background: linear-gradient(135deg, #18211e, #101514);
+  font: 700 11px var(--mono);
+  letter-spacing: 0.12em;
 }
 
 .overlay {
@@ -1511,5 +1662,49 @@ body.dragging-file .dropzone {
 
   .popover {
     max-height: calc(100dvh - 112px);
+  }
+}
+
+@media (max-width: 720px) {
+  .live-bar {
+    min-height: 70px;
+    height: 70px;
+    align-content: center;
+    flex-wrap: wrap;
+    gap: 4px 6px;
+    padding: 4px 6px;
+  }
+
+  .stage.has-live .viewport {
+    inset: 70px 0 0;
+  }
+
+  .stage.has-live .overlay {
+    top: 70px;
+    height: calc(100% - 70px);
+  }
+
+  .live-control > span {
+    display: none;
+  }
+
+  .live-mode-button {
+    padding-inline: 5px;
+  }
+
+  .viewport-control select {
+    max-width: 142px;
+  }
+
+  .route-control {
+    flex: 1 1 120px;
+  }
+
+  .route-control input {
+    font-size: 10px;
+  }
+
+  .live-reload {
+    padding: 4px 6px;
   }
 }

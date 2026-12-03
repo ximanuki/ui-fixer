@@ -91,7 +91,12 @@
     }
     used.forEach(function (screen) {
       lines.push("");
-      lines.push("## " + screen.name + " (" + screen.width + " × " + screen.height + " px)");
+      var screenKind = screen.kind === "html"
+        ? (japanese ? " — インタラクティブ HTML" : " — Interactive HTML")
+        : screen.kind === "url"
+          ? (japanese ? " — ライブ URL" : " — Live URL")
+          : "";
+      lines.push("## " + screen.name + screenKind + " (" + screen.width + " × " + screen.height + " px)");
       if (paths.annotated && paths.annotated[screen.id]) {
         lines.push((japanese ? "焼き込み画像: " : "Annotated image: ") + paths.annotated[screen.id]);
       }
@@ -113,11 +118,16 @@
         }
         if (annotation.element) {
           var meta = [];
-          ["role", "subrole", "label", "title", "identifier"].forEach(function (key) {
+          ["role", "subrole", "tag", "label", "title", "identifier"].forEach(function (key) {
             if (annotation.element[key]) meta.push(key + "=" + annotation.element[key]);
           });
           if (meta.length) lines.push((japanese ? "- 要素: " : "- Element: ") + meta.join(" / "));
+          if (annotation.element.selector) {
+            lines.push((japanese ? "- セレクタ: " : "- Selector: ") + "`" + annotation.element.selector + "`");
+          }
         }
+        if (annotation.route) lines.push((japanese ? "- ルート: " : "- Route: ") + annotation.route);
+        if (annotation.viewport) lines.push((japanese ? "- ビューポート: " : "- Viewport: ") + annotation.viewport);
         if (annotation.tags && annotation.tags.length) {
           lines.push((japanese ? "- 意図: " : "- Intent: ") + annotation.tags.join(", "));
         }

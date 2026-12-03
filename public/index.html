@@ -92,8 +92,23 @@
       </aside>
 
       <main class="stage" id="stage">
+        <div class="live-bar" id="liveBar" hidden>
+          <div class="live-mode" role="group" aria-label="Interaction mode">
+            <button type="button" class="live-mode-button active" data-live-mode="interact"><span data-i18n="interact">Interact</span><kbd>I</kbd></button>
+            <button type="button" class="live-mode-button" data-live-mode="annotate"><span data-i18n="annotate">Annotate</span><kbd>A</kbd></button>
+          </div>
+          <label class="live-control viewport-control"><span data-i18n="viewport">Viewport</span>
+            <select id="viewportPreset" aria-label="Viewport">
+              <option value="1440x900">Desktop 1440×900</option>
+              <option value="820x1180">Tablet 820×1180</option>
+              <option value="390x844">Mobile 390×844</option>
+            </select>
+          </label>
+          <label class="live-control route-control"><span data-i18n="route">Route</span><input id="routeInput" type="text" /></label>
+          <button type="button" class="text-btn live-reload" id="liveReload" data-i18n="reload">Reload</button>
+        </div>
         <div class="viewport" id="viewport">
-          <div class="world" id="world"><img id="shot" alt="" draggable="false" /></div>
+          <div class="world" id="world"><img id="shot" alt="" draggable="false" /><iframe id="liveFrame" class="live-frame" sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups" hidden></iframe></div>
           <svg class="overlay" id="overlay" aria-hidden="true"></svg>
         </div>
         <div class="hover-tag" id="hoverTag" hidden></div>

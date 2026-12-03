@@ -3,6 +3,7 @@
   "use strict";
 
   var CONFIG = window.__UI_FIXER__ || { mode: "static", title: "UI Fixer", screens: [] };
+  var TOKEN = CONFIG.token || null; try { delete CONFIG.token; } catch (e) {}
   var Format = window.UIFixerFormat;
   var STATIC = CONFIG.mode === "static";
   var IS_MAC = /Mac|iPhone|iPad|iPod/i.test(
@@ -60,6 +61,8 @@
       modeStatic: "Static", restoredFrom: "Restored ", restoredCount: " annotation(s) from ",
       loadFailed: "Could not load screens: ", uploadInvalid: "Could not add file: ",
       hintPan: "2-finger swipe / Space+drag to pan", hintZoom: "pinch / " + ZOOM_SCROLL_EN + " to zoom",
+      interact: "Interact", annotate: "Annotate", viewport: "Viewport", route: "Route", reload: "Reload",
+      presetDesktop: "Desktop 1440×900", presetTablet: "Tablet 820×1180", presetMobile: "Mobile 390×844",
     },
     ja: {
       tools: "ツール", history: "履歴", zoom: "ズーム", language: "言語", screens: "画面",
@@ -100,6 +103,8 @@
       modeStatic: "静的HTML", restoredFrom: "から ", restoredCount: " 件の注釈を復元しました",
       loadFailed: "画面を読み込めませんでした: ", uploadInvalid: "追加できませんでした: ",
       hintPan: "2本指スワイプ・Space+ドラッグでパン", hintZoom: "ピンチ・" + ZOOM_SCROLL_JA + "でズーム",
+      interact: "操作", annotate: "注釈", viewport: "画面サイズ", route: "ルート", reload: "再読み込み",
+      presetDesktop: "デスクトップ 1440×900", presetTablet: "タブレット 820×1180", presetMobile: "モバイル 390×844",
     },
   };
   var TAG_TRANSLATIONS = {
@@ -164,6 +169,7 @@
     space: false,
     seq: 1,
     lang: "en",
+    liveMode: "interact",
   };
   var gesture = null;
   var activeTouches = new Map();
@@ -189,6 +195,11 @@
     viewport: $("viewport"),
     world: $("world"),
     shot: $("shot"),
+    liveFrame: $("liveFrame"),
+    liveBar: $("liveBar"),
+    liveReload: $("liveReload"),
+    routeInput: $("routeInput"),
+    viewportPreset: $("viewportPreset"),
     overlay: $("overlay"),
     hoverTag: $("hoverTag"),
     dims: $("dims"),
@@ -388,6 +399,11 @@
     }
     el.modalTitle.textContent = t("fixInstructions");
     el.modalCopy.textContent = t("copyClipboard");
+    if (el.viewportPreset) {
+      el.viewportPreset.options[0].textContent = t("presetDesktop");
+      el.viewportPreset.options[1].textContent = t("presetTablet");
+      el.viewportPreset.options[2].textContent = t("presetMobile");
+    }
     if (activeToastRenderer && el.toast.classList.contains("show")) el.toast.textContent = activeToastRenderer();
     document.querySelectorAll(".dl[data-download-key]").forEach(function (button) {
       button.lastChild.textContent = t(button.getAttribute("data-download-key"));
@@ -403,10 +419,10 @@
     if (body !== undefined) {
       init.method = "POST";
       init.headers["content-type"] = "application/json";
-      init.headers["x-ui-fixer-token"] = CONFIG.token;
+      init.headers["x-ui-fixer-token"] = TOKEN;
       init.body = JSON.stringify(body);
     }
-    return fetch(path, init).then(function (res) {
+    return fetch((CONFIG.apiBase || "") + path, init).then(function (res) {
       return res.json().then(function (data) {
         if (!res.ok) throw new Error(data && data.error ? data.error : "HTTP " + res.status);
         return data;
@@ -442,7 +458,95 @@
     return screen._elements;
   }
 
+  function liveSelector(elm, doc) {
+    if (elm.getAttribute("data-testid")) {
+      var testId = elm.getAttribute("data-testid").replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+      return '[data-testid="' + testId + '"]';
+    }
+    if (elm.id) return "#" + (window.CSS && CSS.escape ? CSS.escape(elm.id) : elm.id.replace(/([^a-zA-Z0-9_-])/g, "\\$1"));
+    var parts = [];
+    var current = elm;
+    while (current && current.nodeType === 1 && parts.length < 4) {
+      var part = current.tagName.toLowerCase();
+      var classes = Array.prototype.filter.call(current.classList || [], function (name) {
+        return /^[a-zA-Z_-][a-zA-Z0-9_-]*$/.test(name);
+      }).slice(0, 2);
+      if (classes.length) part += "." + classes.join(".");
+      var siblings = current.parentElement ? Array.prototype.filter.call(current.parentElement.children, function (child) {
+        return child.tagName === current.tagName;
+      }) : [];
+      if (siblings.length > 1) part += ":nth-of-type(" + (siblings.indexOf(current) + 1) + ")";
+      parts.unshift(part);
+      var selector = parts.join(" > ");
+      try {
+        if (doc.querySelectorAll(selector).length === 1) return selector;
+      } catch (e) {}
+      current = current.parentElement;
+    }
+    return parts.join(" > ");
+  }
+
+  function liveElementAt(screen, ix, iy) {
+    if (!screen || (screen.kind !== "html" && screen.kind !== "url")) return null;
+    try {
+      var doc = el.liveFrame.contentDocument;
+      if (!doc) return null;
+      var target = doc.elementFromPoint(ix, iy);
+      if (!target) return null;
+      var semantic = "button,a[href],input,textarea,select,[role],[data-testid],h1,h2,h3,h4,h5,h6,label,img,nav,header,section,article";
+      var chosen = null;
+      var current = target;
+      while (current && current !== doc.documentElement) {
+        if (current.matches && current.matches(semantic)) {
+          chosen = current;
+          break;
+        }
+        current = current.parentElement;
+      }
+      if (!chosen) {
+        current = target;
+        while (current && current !== doc.documentElement) {
+          var bounds = current.getBoundingClientRect();
+          if (bounds.width > 0 && bounds.height > 0 && bounds.width * bounds.height < screen.width * screen.height * 0.9) {
+            chosen = current;
+            break;
+          }
+          current = current.parentElement;
+        }
+      }
+      if (!chosen) chosen = target;
+      var r = chosen.getBoundingClientRect();
+      var x = clamp(r.left, 0, screen.width);
+      var y = clamp(r.top, 0, screen.height);
+      var right = clamp(r.right, 0, screen.width);
+      var bottom = clamp(r.bottom, 0, screen.height);
+      var tag = chosen.tagName.toLowerCase();
+      var role = chosen.getAttribute("role") || (tag === "a" ? "link" : tag === "button" ? "button" : tag);
+      var label = chosen.getAttribute("aria-label") || chosen.getAttribute("alt") || (chosen.innerText || chosen.textContent || "").trim().replace(/\s+/g, " ").slice(0, 200);
+      var route = screen.kind === "url" ? liveRoute() : "";
+      return {
+        role: role,
+        tag: tag,
+        label: label,
+        title: chosen.getAttribute("title") || "",
+        identifier: chosen.getAttribute("data-testid") || chosen.id || "",
+        selector: liveSelector(chosen, doc),
+        rect: [
+          Math.round(x),
+          Math.round(y),
+          Math.round(Math.max(0, right - x)),
+          Math.round(Math.max(0, bottom - y)),
+        ],
+        route: route,
+        viewport: screen.width + "x" + screen.height,
+      };
+    } catch (e) {
+      return null;
+    }
+  }
+
   function elementAt(screen, x, y) {
+    if (screen && (screen.kind === "html" || screen.kind === "url")) return liveElementAt(screen, x, y);
     var list = elementsOf(screen);
     for (var i = 0; i < list.length; i++) {
       var r = list[i].rect;
@@ -454,7 +558,7 @@
   function elementMeta(e) {
     if (!e) return null;
     var meta = {};
-    ["role", "subrole", "label", "title", "identifier"].forEach(function (k) {
+    ["role", "subrole", "tag", "label", "title", "identifier", "selector"].forEach(function (k) {
       if (e[k]) meta[k] = String(e[k]);
     });
     return meta;
@@ -606,12 +710,16 @@
       var b = node("button", "thumb" + (s.id === state.currentId ? " active" : ""));
       b.type = "button";
       b.title = s.name + " (" + s.width + " × " + s.height + ")";
-      var img = node("img");
-      img.src = s.url;
-      img.alt = "";
-      img.loading = "lazy";
-      img.draggable = false;
-      b.appendChild(img);
+      if (s.kind === "image" || !s.kind) {
+        var img = node("img");
+        img.src = s.url;
+        img.alt = "";
+        img.loading = "lazy";
+        img.draggable = false;
+        b.appendChild(img);
+      } else {
+        b.appendChild(node("div", "thumb-live", s.kind === "url" ? "LIVE" : "HTML"));
+      }
       b.appendChild(node("span", "thumb-name", s.name));
       if (s.source !== "dir") b.appendChild(node("span", "thumb-source", t("added")));
       var n = countFor(s.id);
@@ -625,10 +733,33 @@
   }
 
   var shownScreenId = null;
+  function liveRoute() {
+    try {
+      var loc = el.liveFrame.contentWindow.location;
+      return loc.pathname + loc.search + loc.hash;
+    } catch (e) {
+      return "";
+    }
+  }
+
+  function syncLiveControls(screen) {
+    if (!screen || (screen.kind !== "html" && screen.kind !== "url")) return;
+    el.routeInput.readOnly = screen.kind === "html";
+    el.routeInput.value = screen.kind === "url" ? (liveRoute() || screen.url || "/") : screen.name;
+    el.routeInput.setAttribute("aria-label", screen.kind === "url" ? t("route") : screen.name);
+    el.viewportPreset.value = screen.width + "x" + screen.height;
+  }
+
   function renderStage() {
     var s = currentScreen();
     el.empty.hidden = !!s;
     el.viewport.hidden = !s;
+    var live = !!s && (s.kind === "html" || s.kind === "url");
+    el.liveBar.hidden = !live;
+    el.stage.classList.toggle("has-live", live);
+    el.viewport.classList.toggle("live-interact", live && state.liveMode === "interact");
+    el.viewport.classList.toggle("live-annotate", live && state.liveMode === "annotate");
+    el.overlay.style.pointerEvents = live && state.liveMode === "interact" ? "none" : "";
     if (!s) {
       el.hint.textContent = "";
       return;
@@ -637,12 +768,106 @@
       shownScreenId = s.id;
       el.shot.width = s.width;
       el.shot.height = s.height;
-      el.shot.src = s.url;
+      el.shot.hidden = live;
+      el.liveFrame.hidden = !live;
+      el.liveFrame.style.width = s.width + "px";
+      el.liveFrame.style.height = s.height + "px";
+      if (s.kind === "html") {
+        if (s.html != null) {
+          el.liveFrame.removeAttribute("src");
+          el.liveFrame.srcdoc = s.html;
+        } else {
+          el.liveFrame.removeAttribute("srcdoc");
+          el.liveFrame.src = s.url;
+        }
+      } else if (s.kind === "url") {
+        el.liveFrame.removeAttribute("srcdoc");
+        el.liveFrame.src = s.url;
+      } else {
+        el.shot.src = s.url;
+        el.liveFrame.removeAttribute("srcdoc");
+        el.liveFrame.src = "about:blank";
+      }
+      syncLiveControls(s);
       fit();
     }
     el.hint.textContent = hintForTool(state.tool);
     renderOverlay();
   }
+
+  el.liveFrame.addEventListener("load", function () {
+    var screen = currentScreen();
+    if (screen && screen.kind === "url") {
+      screen.url = liveRoute() || screen.url;
+      syncLiveControls(screen);
+    }
+    try {
+      var doc = el.liveFrame.contentDocument;
+      if (doc && !doc.__uiFixerControlsBound) {
+        doc.__uiFixerControlsBound = true;
+        doc.addEventListener("keydown", function (event) {
+        if (event.target && /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)) return;
+        if (event.key.toLowerCase() === "i" || event.key.toLowerCase() === "a") {
+          state.liveMode = event.key.toLowerCase() === "i" ? "interact" : "annotate";
+          renderTools();
+        }
+        });
+        doc.addEventListener("wheel", function (event) {
+          if (!event.ctrlKey && !event.metaKey) return;
+          event.preventDefault();
+          var frameRect = el.liveFrame.getBoundingClientRect();
+          var viewportRect = el.viewport.getBoundingClientRect();
+          var amount = clamp(event.deltaY, -100, 100);
+          var factor = Math.exp(-amount * (event.ctrlKey ? 0.01 : 0.004));
+          zoomTo(state.zoom * factor, frameRect.left - viewportRect.left + event.clientX * state.zoom, frameRect.top - viewportRect.top + event.clientY * state.zoom);
+        }, { passive: false });
+      }
+    } catch (e) {}
+  });
+
+  document.querySelectorAll("[data-live-mode]").forEach(function (button) {
+    button.addEventListener("click", function () {
+      state.liveMode = button.getAttribute("data-live-mode");
+      renderTools();
+      renderOverlay();
+    });
+  });
+  el.viewportPreset.addEventListener("change", function () {
+    var screen = currentScreen();
+    var dimensions = /^(\d+)x(\d+)$/.exec(el.viewportPreset.value);
+    if (!screen || !dimensions) return;
+    screen.width = Number(dimensions[1]);
+    screen.height = Number(dimensions[2]);
+    el.liveFrame.style.width = screen.width + "px";
+    el.liveFrame.style.height = screen.height + "px";
+    fit();
+    renderAll();
+  });
+  function navigateLiveRoute() {
+    var screen = currentScreen();
+    if (!screen || screen.kind !== "url") return;
+    var raw = el.routeInput.value.trim();
+    try {
+      var parsed = /^https?:\/\//i.test(raw) ? new URL(raw) : new URL(raw.charAt(0) === "/" ? raw : "/" + raw, window.location.origin);
+      el.liveFrame.src = parsed.pathname + parsed.search + parsed.hash;
+    } catch (e) {
+      return;
+    }
+  }
+  el.routeInput.addEventListener("keydown", function (event) {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      navigateLiveRoute();
+    }
+  });
+  el.liveReload.addEventListener("click", function () {
+    try {
+      el.liveFrame.contentWindow.location.reload();
+    } catch (e) {
+      var screen = currentScreen();
+      if (screen) el.liveFrame.src = screen.url;
+    }
+  });
 
   function renderOverlay() {
     var s = currentScreen();
@@ -810,7 +1035,12 @@
     document.querySelectorAll(".tool").forEach(function (b) {
       b.classList.toggle("active", b.getAttribute("data-tool") === state.tool);
     });
-    el.viewport.className = "viewport tool-" + state.tool + (state.space ? " space" : "");
+    var live = currentScreen() && (currentScreen().kind === "html" || currentScreen().kind === "url");
+    el.viewport.className = "viewport tool-" + state.tool + (state.space ? " space" : "") +
+      (live ? " live-" + state.liveMode : "");
+    document.querySelectorAll("[data-live-mode]").forEach(function (button) {
+      button.classList.toggle("active", button.getAttribute("data-live-mode") === state.liveMode);
+    });
     el.hint.textContent = currentScreen() ? hintForTool(state.tool) : "";
   }
 
@@ -820,6 +1050,7 @@
     if (id === state.currentId) return;
     closePopover(true);
     state.currentId = id;
+    state.liveMode = "interact";
     state.selectedId = null;
     state.hoverElement = null;
     renderAll();
@@ -827,6 +1058,8 @@
 
   function setTool(tool) {
     state.tool = tool;
+    var screen = currentScreen();
+    if (screen && (screen.kind === "html" || screen.kind === "url") && tool !== "pan") state.liveMode = "annotate";
     state.hoverElement = null;
     renderTools();
     renderOverlay();
@@ -885,6 +1118,11 @@
     a.id = newId();
     a.tags = a.tags || [];
     a.comment = a.comment || "";
+    var screen = screenById(a.screenId);
+    if (screen && (screen.kind === "html" || screen.kind === "url")) {
+      a.route = screen.kind === "url" ? liveRoute() : undefined;
+      a.viewport = screen.width + "x" + screen.height;
+    }
     state.annotations.push(a);
     state.selectedId = a.id;
     changed();
@@ -1338,7 +1576,10 @@
   el.viewport.addEventListener(
     "wheel",
     function (e) {
-      if (!currentScreen()) return;
+      var screen = currentScreen();
+      if (!screen) return;
+      var liveInteractive = (screen.kind === "html" || screen.kind === "url") && state.liveMode === "interact";
+      if (liveInteractive && !e.ctrlKey && !e.metaKey && !state.space && state.tool !== "pan") return;
       e.preventDefault();
       var dx = e.deltaX;
       var dy = e.deltaY;
@@ -1475,6 +1716,20 @@
       case "v":
       case "V":
         setTool("smart");
+        break;
+      case "i":
+      case "I":
+        if (currentScreen() && (currentScreen().kind === "html" || currentScreen().kind === "url")) {
+          state.liveMode = "interact";
+          renderTools();
+        }
+        break;
+      case "a":
+      case "A":
+        if (currentScreen() && (currentScreen().kind === "html" || currentScreen().kind === "url")) {
+          state.liveMode = "annotate";
+          renderTools();
+        }
         break;
       case "p":
       case "P":
@@ -1871,7 +2126,7 @@
       return countFor(s.id) > 0;
     });
     var chain = Promise.resolve();
-    used.forEach(function (screen) {
+    used.filter(function (screen) { return screen.kind !== "html" && screen.kind !== "url"; }).forEach(function (screen) {
       chain = chain.then(function () {
         return loadImage(screen).then(function (img) {
           var list = state.annotations.filter(function (a) {
@@ -1905,6 +2160,8 @@
           element: a.element || null,
           tags: a.tags || [],
           comment: a.comment || "",
+          route: a.route,
+          viewport: a.viewport,
         };
       });
   }
@@ -1975,20 +2232,22 @@
             Object.keys(res.files.annotated || {}).forEach(function (k) {
               files.push(res.files.annotated[k]);
             });
-            files.push(Object.keys(res.files.crops || {}).length + t("cropCount") + dirOf(firstValue(res.files.crops)));
+            if (Object.keys(res.files.crops || {}).length) {
+              files.push(Object.keys(res.files.crops).length + t("cropCount") + dirOf(firstValue(res.files.crops)));
+            }
             return { markdown: res.markdown, files: files, savedTo: dirOf(res.files.markdown), rendered: rendered };
           });
         }
         var createdAt = new Date().toISOString();
         var paths = { annotated: {}, crops: {} };
         rendered.used.forEach(function (s) {
-          paths.annotated[s.id] = "ui-fixer_" + safeStem(s.stem) + "_annotated.png";
+          if (rendered.images[s.id]) paths.annotated[s.id] = "ui-fixer_" + safeStem(s.stem) + "_annotated.png";
         });
         annotations.forEach(function (a) {
-          paths.crops[a.id] = "ui-fixer_crop_" + safeStem(a.id) + ".png";
+          if (rendered.crops[a.id]) paths.crops[a.id] = "ui-fixer_crop_" + safeStem(a.id) + ".png";
         });
         var screens = rendered.used.map(function (s) {
-          return { id: s.id, name: s.name, width: s.width, height: s.height, source: s.source };
+          return { id: s.id, name: s.name, width: s.width, height: s.height, source: s.source, kind: s.kind || "image" };
         });
         var markdown = Format.buildMarkdown({ title: CONFIG.title, createdAt: createdAt, screens: screens, annotations: annotations, paths: paths, lang: state.lang });
         var feedback = { version: 1, title: CONFIG.title, createdAt: createdAt, lang: state.lang, screens: screens, annotations: annotations, paths: paths };
@@ -2053,20 +2312,24 @@
       addButton("feedback.json", function () {
         download("feedback.json", textHref(JSON.stringify(result.feedback, null, 2), "application/json"));
       });
-      addButton("bakedPng", function () {
-        Object.keys(result.rendered.images).forEach(function (id, i) {
-          setTimeout(function () {
-            download(result.paths.annotated[id], result.rendered.images[id]);
-          }, i * 250);
+      if (Object.keys(result.rendered.images).length) {
+        addButton("bakedPng", function () {
+          Object.keys(result.rendered.images).forEach(function (id, i) {
+            setTimeout(function () {
+              download(result.paths.annotated[id], result.rendered.images[id]);
+            }, i * 250);
+          });
         });
-      });
-      addButton("cropPng", function () {
-        Object.keys(result.rendered.crops).forEach(function (id, i) {
-          setTimeout(function () {
-            download(result.paths.crops[id], result.rendered.crops[id]);
-          }, i * 250);
+      }
+      if (Object.keys(result.rendered.crops).length) {
+        addButton("cropPng", function () {
+          Object.keys(result.rendered.crops).forEach(function (id, i) {
+            setTimeout(function () {
+              download(result.paths.crops[id], result.rendered.crops[id]);
+            }, i * 250);
+          });
         });
-      });
+      }
     }
     el.modal.hidden = false;
     if (!(window.matchMedia && window.matchMedia("(pointer: coarse)").matches)) {
@@ -2120,6 +2383,8 @@
           element: a.element || null,
           tags: Array.isArray(a.tags) ? a.tags.slice() : [],
           comment: a.comment || "",
+          route: typeof a.route === "string" ? a.route : undefined,
+          viewport: typeof a.viewport === "string" ? a.viewport : undefined,
         };
       });
     state.annotations.forEach(function (a) {

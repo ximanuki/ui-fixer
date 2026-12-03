@@ -2,8 +2,8 @@
 /**
  * UI Fixer: a local, dependency-free tool for marking up screenshots with fix instructions.
  *
- *   ui-fixer <images> [--out <dir>] [--title <label>] [--port 0] [--open|--no-open] [--lang en|ja]
- *   ui-fixer --dir <images> --build-static <out.html>
+ *   ui-fixer <images-dir|file.html|loopback-url> [--out <dir>] [--viewport WxH] [--lang en|ja]
+ *   ui-fixer --dir <images-dir>|--html <file.html> --build-static <out.html>
  *
  * The server binds to 127.0.0.1 only. Every POST needs the per-run X-UI-Fixer-Token header,
  * and every file it reads or writes must resolve inside --dir or --out.
@@ -29,6 +29,22 @@ const Format = require("../public/format.js") as {
 };
 
 export const IMAGE_EXTENSIONS = [".png", ".jpg", ".jpeg", ".webp"] as const;
+const LOCAL_MIME: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".htm": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".woff": "font/woff",
+  ".woff2": "font/woff2",
+  ".txt": "text/plain; charset=utf-8",
+};
 export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 const MAX_REQUEST_BYTES = 256 * 1024 * 1024;
 const MIME: Record<string, string> = {
@@ -39,7 +55,10 @@ const MIME: Record<string, string> = {
 };
 
 export interface Options {
-  dir: string;
+  dir: string | null;
+  html: string | null;
+  url: string | null;
+  viewport: { width: number; height: number };
   out: string;
   title: string;
   port: number;
@@ -53,8 +72,28 @@ export interface Options {
 
 export class UsageError extends Error {}
 
+export function validateLoopbackUrl(raw: string): URL {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new UsageError(`invalid --url: ${raw}`);
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") throw new UsageError("--url must use http or https");
+  if (url.username || url.password) throw new UsageError("--url must not include credentials");
+  const hostname = url.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  if (!["localhost", "127.0.0.1", "::1"].includes(hostname)) {
+    throw new UsageError("--url must target localhost, 127.0.0.1, or ::1");
+  }
+  return url;
+}
+
 export function parseArgs(argv: string[]): Options {
   let dir: string | null = null;
+  let html: string | null = null;
+  let url: string | null = null;
+  let urlProvided = false;
+  let viewport = { width: 1440, height: 900 };
   let out: string | null = null;
   let title = "UI Fixer";
   let port = 0;
@@ -76,6 +115,24 @@ export function parseArgs(argv: string[]): Options {
       case "--dir":
         dir = value(i++, arg);
         break;
+      case "--html":
+        html = value(i++, arg);
+        break;
+      case "--url":
+        url = value(i++, arg);
+        urlProvided = true;
+        break;
+      case "--viewport": {
+        const raw = value(i++, arg);
+        const match = /^(\d+)x(\d+)$/i.exec(raw);
+        const width = match ? Number(match[1]) : 0;
+        const height = match ? Number(match[2]) : 0;
+        if (!match || !Number.isInteger(width) || !Number.isInteger(height) || width < 240 || width > 4096 || height < 240 || height > 4096) {
+          throw new UsageError(`invalid --viewport: ${raw}`);
+        }
+        viewport = { width, height };
+        break;
+      }
       case "--out":
         out = value(i++, arg);
         break;
@@ -119,13 +176,35 @@ export function parseArgs(argv: string[]): Options {
     }
   }
   if (positional.length > 1) throw new UsageError(`unexpected positional arguments: ${positional.slice(1).join(" ")}\n${USAGE}`);
-  if (dir && positional.length) throw new UsageError(`provide the images directory either positionally or with --dir, not both\n${USAGE}`);
-  dir = dir ?? positional[0] ?? null;
-  if (!dir && !version && !help) throw new UsageError(`images directory is required\n${USAGE}`);
-  const resolvedDir = resolve(dir ?? ".");
+  if (positional.length) {
+    const candidate = positional[0];
+    if (/^https?:\/\//i.test(candidate)) {
+      if (urlProvided) throw new UsageError(`provide the URL either positionally or with --url, not both\n${USAGE}`);
+      url = candidate;
+    } else if (/\.(html?|HTML?)$/i.test(candidate) || (existsSync(candidate) && statSync(candidate).isFile())) {
+      if (html) throw new UsageError(`provide the HTML file either positionally or with --html, not both\n${USAGE}`);
+      html = candidate;
+    } else {
+      if (dir) throw new UsageError(`provide the images directory either positionally or with --dir, not both\n${USAGE}`);
+      dir = candidate;
+    }
+  }
+  if (urlProvided || url !== null) url = validateLoopbackUrl(url ?? "").toString();
+  if (!dir && !html && !url && !version && !help) throw new UsageError(`provide --dir, --html, or --url\n${USAGE}`);
+  if (buildStatic && urlProvided) throw new UsageError("--build-static cannot embed a live --url dev server; use --dir or --html");
+  const resolvedDir = dir ? resolve(dir) : null;
+  const resolvedHtml = html ? resolve(html) : null;
+  const resolvedOut = out ? resolve(out) : resolvedDir
+    ? join(resolvedDir, ".ui-fixer-session")
+    : resolvedHtml
+      ? join(dirname(resolvedHtml), ".ui-fixer-session")
+      : join(process.cwd(), ".ui-fixer-session");
   return {
     dir: resolvedDir,
-    out: resolve(out ?? join(resolvedDir, ".ui-fixer-session")),
+    html: resolvedHtml,
+    url,
+    viewport,
+    out: resolvedOut,
     title,
     port,
     open,
@@ -137,8 +216,9 @@ export function parseArgs(argv: string[]): Options {
   };
 }
 
-const USAGE = `usage: ui-fixer <images-dir> [--out <dir>] [--title <label>] [--port <n>] [--open|--no-open] [--lang en|ja]
-       ui-fixer --dir <images-dir> --build-static <out.html>
+const USAGE = `usage: ui-fixer <images-dir|file.html|loopback-url> [--out <dir>] [--title <label>] [--port <n>] [--viewport WxH] [--open|--no-open] [--lang en|ja]
+       ui-fixer --dir <images-dir> | --html <file.html> | --url <loopback-url>
+       ui-fixer --dir <images-dir>|--html <file.html> --build-static <out.html>
        ui-fixer --version`;
 
 // ---------------------------------------------------------------------------
@@ -194,6 +274,40 @@ export function containedPath(base: string, name: string, mustExist: boolean): s
   if (!rel || rel.startsWith("..") || isAbsolute(rel)) {
     throw new PathError("path escapes its directory", 403);
   }
+  return real;
+}
+
+export function containedSubpath(base: string, relPath: string, mustExist: boolean): string {
+  if (!relPath || relPath.startsWith("/") || relPath.includes("\\") || relPath.includes("\0")) {
+    throw new PathError("invalid relative path", 400);
+  }
+  const segments = relPath.split("/");
+  if (segments.some((segment) => !segment)) throw new PathError("invalid relative path", 400);
+  for (const segment of segments) assertSafeName(segment);
+  const realBase = realpathSync(base);
+  const candidate = join(realBase, ...segments);
+  if (!existsSync(candidate)) {
+    if (mustExist) throw new PathError("not found", 404);
+    let ancestor = candidate;
+    while (!existsSync(ancestor)) {
+      try {
+        if (lstatSync(ancestor).isSymbolicLink()) throw new PathError("path escapes its directory", 403);
+      } catch (error) {
+        if (error instanceof PathError) throw error;
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
+      const parent = dirname(ancestor);
+      if (parent === ancestor) break;
+      ancestor = parent;
+    }
+    const realAncestor = realpathSync(ancestor);
+    const ancestorRel = relative(realBase, realAncestor);
+    if (ancestorRel.startsWith("..") || isAbsolute(ancestorRel)) throw new PathError("path escapes its directory", 403);
+    return candidate;
+  }
+  const real = realpathSync(candidate);
+  const rel = relative(realBase, real);
+  if (!rel || rel.startsWith("..") || isAbsolute(rel)) throw new PathError("path escapes its directory", 403);
   return real;
 }
 
@@ -292,12 +406,15 @@ export interface ElementsDocument {
 export interface Screen {
   id: string;
   source: "dir" | "upload";
+  kind: "image" | "html" | "url";
   name: string;
   stem: string;
   url: string;
   width: number;
   height: number;
   elements: ElementsDocument | null;
+  html?: string;
+  originLabel?: string;
 }
 
 function readElements(dir: string, stem: string): ElementsDocument | null {
@@ -323,8 +440,8 @@ function readElements(dir: string, stem: string): ElementsDocument | null {
   }
 }
 
-export function listScreens(base: string, source: "dir" | "upload"): Screen[] {
-  if (!existsSync(base)) return [];
+export function listScreens(base: string | null, source: "dir" | "upload", viewport = { width: 1440, height: 900 }): Screen[] {
+  if (!base || !existsSync(base)) return [];
   const screens: Screen[] = [];
   for (const name of readdirSync(base).sort()) {
     const ext = extname(name).toLowerCase();
@@ -343,6 +460,7 @@ export function listScreens(base: string, source: "dir" | "upload"): Screen[] {
     screens.push({
       id: `${source}:${name}`,
       source,
+      kind: "image",
       name,
       stem,
       url: `/api/image/${source}/${encodeURIComponent(name)}`,
@@ -350,6 +468,29 @@ export function listScreens(base: string, source: "dir" | "upload"): Screen[] {
       height: size.height,
       elements: readElements(base, stem),
     });
+  }
+  if (source === "dir") {
+    for (const name of readdirSync(base).sort()) {
+      if (!/\.(html?|HTML?)$/i.test(name)) continue;
+      let path: string;
+      try {
+        path = containedPath(base, name, true);
+      } catch {
+        continue;
+      }
+      if (!statSync(path).isFile()) continue;
+      screens.push({
+        id: `dir:${name}`,
+        source,
+        kind: "html",
+        name,
+        stem: basename(name, extname(name)),
+        url: `/__ui-fixer__/local/${encodeURIComponent(name)}`,
+        width: viewport.width,
+        height: viewport.height,
+        elements: null,
+      });
+    }
   }
   return screens;
 }
@@ -366,6 +507,8 @@ export interface Annotation {
   element?: Record<string, string> | null;
   tags?: string[];
   comment?: string;
+  route?: string;
+  viewport?: string;
 }
 
 const KINDS = new Set(["element", "pin", "rect", "square"]);
@@ -400,6 +543,8 @@ function sanitizeAnnotations(input: unknown): Annotation[] {
       element,
       tags: Array.isArray(a.tags) ? a.tags.filter((t) => typeof t === "string").map((t) => String(t).slice(0, 40)) : [],
       comment: typeof a.comment === "string" ? a.comment.slice(0, 20000) : "",
+      route: typeof a.route === "string" ? a.route.slice(0, 500) : undefined,
+      viewport: typeof a.viewport === "string" ? a.viewport.slice(0, 40) : undefined,
     };
   });
 }
@@ -453,19 +598,39 @@ export function renderIndex(config: Record<string, unknown>, nonce: string | nul
 
 export function buildStatic(options: Options): { path: string; screens: number; bytes: number } {
   if (!options.buildStatic) throw new UsageError("--build-static needs a path");
-  const screens = listScreens(options.dir, "dir").map((screen) => {
-    const path = containedPath(options.dir, screen.name, true);
-    const ext = extname(screen.name).toLowerCase();
-    const data = readFileSync(path).toString("base64");
-    return { ...screen, url: `data:${MIME[ext]};base64,${data}` };
-  });
-  const staticSeed = `${options.title}\0${screens.map((s) => `${s.name}:${s.width}x${s.height}`).join("\0")}`;
+  if (options.url) throw new UsageError("--build-static cannot embed a live --url dev server; use --dir or --html");
+  const screens: Screen[] = [];
+  if (options.dir) {
+    screens.push(...listScreens(options.dir, "dir", options.viewport).map((screen) => {
+      const path = containedPath(options.dir as string, screen.name, true);
+      if (screen.kind === "html") return { ...screen, url: "", html: readFileSync(path, "utf8") };
+      const ext = extname(screen.name).toLowerCase();
+      const data = readFileSync(path).toString("base64");
+      return { ...screen, url: `data:${MIME[ext]};base64,${data}` };
+    }));
+  }
+  if (options.html) {
+    screens.push({
+      id: `html:${basename(options.html)}`,
+      source: "dir",
+      kind: "html",
+      name: basename(options.html),
+      stem: basename(options.html, extname(options.html)),
+      url: "",
+      width: options.viewport.width,
+      height: options.viewport.height,
+      elements: null,
+      html: readFileSync(options.html, "utf8"),
+    });
+  }
+  const staticSeed = `${options.title}\0${screens.map((s) => `${s.name}:${s.kind}:${s.width}x${s.height}`).join("\0")}`;
   const html = renderIndex(
     {
       mode: "static",
       title: options.title,
       token: null,
-      screens,
+      screens: screens.map((screen) => ({ ...screen, url: screen.kind === "image" ? screen.url : "", html: screen.html })),
+      apiBase: "",
       lang: options.lang,
       langExplicit: options.langExplicit,
       storageKey: hashKey("static", staticSeed),
@@ -509,13 +674,114 @@ const SECURITY_HEADERS = {
   "cache-control": "no-store",
 };
 
+async function proxyRequest(request: Request, incoming: URL, upstream: URL, studioOrigin: string): Promise<Response> {
+  const headers = new Headers();
+  const stripped = new Set(["host", "x-ui-fixer-token", "connection", "keep-alive", "transfer-encoding", "accept-encoding"]);
+  request.headers.forEach((value, key) => {
+    const lower = key.toLowerCase();
+    if (stripped.has(lower)) return;
+    if (lower === "origin" || lower === "referer") {
+      const localHosts = [studioOrigin, studioOrigin.replace("127.0.0.1", "localhost")];
+      let rewritten = value;
+      for (const local of localHosts) {
+        if (rewritten === local || rewritten.startsWith(`${local}/`)) rewritten = upstream.origin + rewritten.slice(local.length);
+      }
+      headers.set(key, rewritten);
+      return;
+    }
+    headers.set(key, value);
+  });
+  const target = new URL(incoming.pathname + incoming.search, upstream.origin);
+  try {
+    const init: RequestInit & { duplex?: "half" } = {
+      method: request.method,
+      headers,
+      redirect: "manual",
+    };
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      init.body = await request.arrayBuffer();
+      init.duplex = "half";
+    }
+    const response = await fetch(target, init);
+    const location = response.headers.get("location");
+    if (response.status >= 300 && response.status < 400 && location) {
+      const redirected = new URL(location, upstream.origin);
+      if (redirected.origin !== upstream.origin) {
+        return json({ error: "upstream redirect outside loopback target blocked" }, 403);
+      }
+    }
+    const responseHeaders = new Headers(response.headers);
+    for (const name of ["content-encoding", "content-length", "transfer-encoding", "x-frame-options"]) {
+      responseHeaders.delete(name);
+    }
+    const csp = responseHeaders.get("content-security-policy");
+    if (csp) {
+      const updated = csp.replace(/(?:^|;)\s*frame-ancestors\s+[^;]*(?=;|$)/gi, "");
+      if (updated.trim()) responseHeaders.set("content-security-policy", updated);
+      else responseHeaders.delete("content-security-policy");
+    }
+    if (response.status >= 300 && response.status < 400 && location) {
+      const redirected = new URL(location, upstream.origin);
+      responseHeaders.set("location", `${redirected.pathname}${redirected.search}${redirected.hash}`);
+    }
+    return new Response(request.method === "HEAD" || response.status === 204 || response.status === 304 ? null : response.body, {
+      status: response.status,
+      headers: responseHeaders,
+    });
+  } catch (error) {
+    return json({ error: `upstream dev server unreachable: ${error instanceof Error ? error.message : String(error)}` }, 502);
+  }
+}
+
 export function startServer(options: Options): RunningServer {
+  if (!options.dir && !options.html && !options.url) throw new UsageError("provide --dir, --html, or --url");
+  if (options.dir && (!existsSync(options.dir) || !statSync(options.dir).isDirectory())) {
+    throw new UsageError(`--dir is not a directory: ${options.dir}`);
+  }
+  if (options.html && (!existsSync(options.html) || !statSync(options.html).isFile())) {
+    throw new UsageError(`--html is not a file: ${options.html}`);
+  }
+  const upstream = options.url ? validateLoopbackUrl(options.url) : null;
+  const htmlBaseDir = options.dir ?? (options.html ? dirname(options.html) : null);
   mkdirSync(options.out, { recursive: true });
   mkdirSync(join(options.out, "uploads"), { recursive: true });
   const uploads = join(options.out, "uploads");
   const token = randomBytes(24).toString("hex");
 
-  const allScreens = () => [...listScreens(options.dir, "dir"), ...listScreens(uploads, "upload")];
+  const allScreens = () => {
+    const screens = [...listScreens(options.dir, "dir", options.viewport), ...listScreens(uploads, "upload")].map((screen) =>
+      upstream && screen.url.startsWith("/api/") ? { ...screen, url: `/__ui-fixer__${screen.url}` } : screen,
+    );
+    if (options.html) {
+      screens.unshift({
+        id: `html:${basename(options.html)}`,
+        source: "dir",
+        kind: "html",
+        name: basename(options.html),
+        stem: basename(options.html, extname(options.html)),
+        url: `/__ui-fixer__/local/${encodeURIComponent(basename(options.html))}`,
+        width: options.viewport.width,
+        height: options.viewport.height,
+        elements: null,
+      });
+    }
+    if (upstream) {
+      const liveUrl = new URL(upstream.pathname + upstream.search + upstream.hash, `http://127.0.0.1:${server.port}`);
+      screens.push({
+        id: "url:live",
+        source: "dir",
+        kind: "url",
+        name: upstream.host,
+        stem: "live",
+        url: liveUrl.pathname + liveUrl.search + liveUrl.hash,
+        width: options.viewport.width,
+        height: options.viewport.height,
+        elements: null,
+        originLabel: upstream.origin,
+      });
+    }
+    return screens;
+  };
 
   const loadSession = (): unknown => {
     try {
@@ -542,7 +808,7 @@ export function startServer(options: Options): RunningServer {
     port: options.port,
     maxRequestBodySize: MAX_REQUEST_BYTES,
     async fetch(request) {
-      const url = new URL(request.url);
+      let url = new URL(request.url);
       const origin = `http://127.0.0.1:${server.port}`;
       // DNS rebinding: only our own host name.
       const host = request.headers.get("host");
@@ -550,6 +816,40 @@ export function startServer(options: Options): RunningServer {
         return json({ error: "bad host" }, 403);
       }
       try {
+        if (upstream) {
+          if (url.pathname === "/__ui-fixer__" && request.method === "GET") {
+            return new Response(null, { status: 302, headers: { location: "/__ui-fixer__/" } });
+          }
+          if (url.pathname === "/__ui-fixer__" || url.pathname.startsWith("/__ui-fixer__/")) {
+            url = new URL(url);
+            url.pathname = url.pathname === "/__ui-fixer__" ? "/" : url.pathname.slice("/__ui-fixer__".length);
+          } else {
+            return await proxyRequest(request, url, upstream, origin);
+          }
+        } else if (url.pathname.startsWith("/__ui-fixer__/local/")) {
+          url = new URL(url);
+          url.pathname = url.pathname.slice("/__ui-fixer__".length);
+        }
+        if (url.pathname.startsWith("/local/")) {
+          if (request.method !== "GET" && request.method !== "HEAD") {
+            return json({ error: "method not allowed" }, 405);
+          }
+          if (!htmlBaseDir) return json({ error: "not found" }, 404);
+          const encodedPath = url.pathname.slice("/local/".length);
+          let relPath: string;
+          try {
+            relPath = decodeURIComponent(encodedPath);
+          } catch {
+            return json({ error: "bad path" }, 400);
+          }
+          const path = containedSubpath(htmlBaseDir, relPath, true);
+          const extension = extname(path).toLowerCase();
+          const type = LOCAL_MIME[extension];
+          if (!type) return json({ error: "unsupported local file type" }, 403);
+          const localHeaders = { ...SECURITY_HEADERS, "content-type": type };
+          if (extension === ".html" || extension === ".htm") delete localHeaders["x-frame-options"];
+          return new Response(request.method === "HEAD" ? null : Bun.file(path), { headers: localHeaders });
+        }
         if (request.method === "GET") {
           if (url.pathname === "/" || url.pathname === "/index.html") {
             const nonce = randomBytes(16).toString("base64");
@@ -561,6 +861,8 @@ export function startServer(options: Options): RunningServer {
                 lang: options.lang,
                 langExplicit: options.langExplicit,
                 storageKey: hashKey("session", options.out),
+                apiBase: upstream ? "/__ui-fixer__" : "",
+                screens: upstream ? allScreens().filter((screen) => screen.kind === "url") : undefined,
               },
               nonce,
               false,
@@ -569,7 +871,7 @@ export function startServer(options: Options): RunningServer {
               headers: {
                 ...SECURITY_HEADERS,
                 "content-type": "text/html; charset=utf-8",
-                "content-security-policy": `default-src 'self'; script-src 'self' 'nonce-${nonce}'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`,
+                "content-security-policy": `default-src 'self'; script-src 'self' 'nonce-${nonce}'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`,
               },
             });
           }
@@ -600,7 +902,9 @@ export function startServer(options: Options): RunningServer {
             }
             const ext = extname(name).toLowerCase();
             if (!MIME[ext]) return json({ error: "not an image" }, 400);
-            const path = containedPath(source === "dir" ? options.dir : uploads, name, true);
+            const imageBase = source === "dir" ? options.dir : uploads;
+            if (!imageBase) return json({ error: "not found" }, 404);
+            const path = containedPath(imageBase, name, true);
             if (!lstatSync(path).isFile()) return json({ error: "not a file" }, 400);
             return new Response(Bun.file(path), { headers: { ...SECURITY_HEADERS, "content-type": MIME[ext] } });
           }
@@ -622,7 +926,10 @@ export function startServer(options: Options): RunningServer {
             const name = `${new Date().toISOString().replace(/[-:.TZ]/g, "").slice(0, 14)}-${randomBytes(3).toString("hex")}-${safeStem(original).slice(0, 60)}${ext}`;
             const path = containedPath(uploads, name, false);
             writeFileSync(path, bytes);
-            const screen = listScreens(uploads, "upload").find((s) => s.name === name);
+            const foundScreen = listScreens(uploads, "upload").find((s) => s.name === name);
+            const screen = foundScreen && upstream && foundScreen.url.startsWith("/api/")
+              ? { ...foundScreen, url: `/__ui-fixer__${foundScreen.url}` }
+              : foundScreen;
             if (!screen) return json({ error: "unreadable image" }, 400);
             return json({ screen });
           }
@@ -662,7 +969,7 @@ export function startServer(options: Options): RunningServer {
             const createdAt = new Date().toISOString();
             const usedScreens = screens
               .filter((s) => annotations.some((a) => a.screenId === s.id))
-              .map(({ id, name, width, height, source }) => ({ id, name, width, height, source }));
+              .map(({ id, name, width, height, source, kind }) => ({ id, name, width, height, source, kind }));
             const markdown = Format.buildMarkdown({
               title: options.title,
               createdAt,
@@ -696,7 +1003,9 @@ export function startServer(options: Options): RunningServer {
       }
     },
   });
-  const url = `http://127.0.0.1:${server.port}/`;
+  const url = upstream
+    ? `http://127.0.0.1:${server.port}/__ui-fixer__/`
+    : `http://127.0.0.1:${server.port}/`;
   return { url, port: server.port, token, stop: () => server.stop(true) };
 }
 
@@ -732,17 +1041,32 @@ async function main(): Promise<number> {
     console.log(USAGE);
     return 0;
   }
-  if (!existsSync(options.dir) || !statSync(options.dir).isDirectory()) {
+  if (options.dir && (!existsSync(options.dir) || !statSync(options.dir).isDirectory())) {
     console.error(`--dir is not a directory: ${options.dir}`);
     return 2;
   }
-  if (options.buildStatic) {
-    const result = buildStatic(options);
-    console.log(`ui-fixer: wrote ${result.path} (${result.screens} screens, ${result.bytes} bytes)`);
-    return 0;
+  if (options.html && (!existsSync(options.html) || !statSync(options.html).isFile())) {
+    console.error(`--html is not a file: ${options.html}`);
+    return 2;
   }
-  const running = startServer(options);
-  console.log(`ui-fixer: ${running.url}  (dir=${options.dir}  out=${options.out})`);
+  if (options.buildStatic) {
+    try {
+      const result = buildStatic(options);
+      console.log(`ui-fixer: wrote ${result.path} (${result.screens} screens, ${result.bytes} bytes)`);
+      return 0;
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : error);
+      return 2;
+    }
+  }
+  let running: RunningServer;
+  try {
+    running = startServer(options);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : error);
+    return 2;
+  }
+  console.log(`ui-fixer: ${running.url}  (dir=${options.dir ?? ""}  out=${options.out})`);
   const shouldOpen = options.open ?? Boolean(process.stdout.isTTY);
   if (shouldOpen) {
     const command = openBrowserCommand(process.platform, running.url);

@@ -6,7 +6,9 @@ import { join, resolve } from "node:path";
 import { deflateSync } from "node:zlib";
 import {
   assertSafeName,
+  buildStatic,
   containedPath,
+  containedSubpath,
   imageSize,
   openBrowserCommand,
   parseArgs,
@@ -15,6 +17,7 @@ import {
   type RunningServer,
   startServer,
   UsageError,
+  validateLoopbackUrl,
   VERSION,
 } from "../src/cli.ts";
 import { captureWithElements, clampFrame, extractDomElements, mapDomElement } from "../adapters/playwright-elements.mjs";
@@ -193,6 +196,42 @@ describe("arguments", () => {
     expect(parseArgs(["--lang", "en", "a"]).langExplicit).toBe(true);
   });
 
+  test("parses HTML, URL, and viewport inputs", () => {
+    expect(parseArgs(["--dir", "/tmp/shots"]).dir).toBe(resolve("/tmp/shots"));
+    expect(parseArgs(["--html", "./page.html"]).html).toBe(resolve("./page.html"));
+    expect(parseArgs(["./prototype.HTM"]).html).toBe(resolve("./prototype.HTM"));
+    expect(parseArgs(["./prototype.html"]).out).toBe(join(process.cwd(), ".ui-fixer-session"));
+    expect(parseArgs(["HTTP://localhost:3000/app"]).url).toBe("http://localhost:3000/app");
+    expect(parseArgs(["--url", "http://[::1]:3000", "--viewport", "820x1180"]).viewport).toEqual({ width: 820, height: 1180 });
+    expect(parseArgs(["--viewport", "240x4096", "--url", "http://127.0.0.1"]).viewport).toEqual({ width: 240, height: 4096 });
+    for (const viewport of ["239x900", "1440x4097", "a×b", "800X"]) {
+      expect(() => parseArgs(["--url", "http://localhost", "--viewport", viewport])).toThrow(UsageError);
+    }
+    expect(() => parseArgs(["--dir", "a", "b"])).toThrow(UsageError);
+    expect(() => parseArgs(["--html", "a.html", "./b.html"])).toThrow(UsageError);
+    expect(() => parseArgs(["--url", "http://localhost", "http://localhost:3000"])).toThrow(UsageError);
+    expect(() => parseArgs(["--url", "http://localhost", "--build-static", "out.html"])).toThrow(UsageError);
+    expect(parseArgs(["--url", "http://localhost:3000"]).out).toBe(join(process.cwd(), ".ui-fixer-session"));
+  });
+
+  test("validates loopback URLs strictly", () => {
+    expect(validateLoopbackUrl("http://localhost:3000/a").hostname).toBe("localhost");
+    expect(validateLoopbackUrl("https://127.0.0.1:8080").hostname).toBe("127.0.0.1");
+    expect(validateLoopbackUrl("http://[::1]:3000").hostname).toBe("[::1]");
+    for (const target of [
+      "http://0.0.0.0",
+      "http://127.0.0.2",
+      "http://169.254.169.254",
+      "http://192.168.1.1",
+      "http://localhost.evil.com",
+      "https://user:pass@localhost",
+      "file://localhost/page",
+      "https://example.com",
+    ]) {
+      expect(() => validateLoopbackUrl(target)).toThrow(UsageError);
+    }
+  });
+
   test("rejects bad input", () => {
     expect(() => parseArgs([])).toThrow(UsageError);
     expect(() => parseArgs(["--dir"])).toThrow(UsageError);
@@ -204,6 +243,17 @@ describe("arguments", () => {
     expect(parseArgs(["--version"]).version).toBe(true);
     expect(parseArgs(["-v"]).version).toBe(true);
     expect(VERSION).toBe("0.1.0");
+  });
+
+  test("invalid source paths exit cleanly with status 2", async () => {
+    for (const args of [
+      ["--dir", join(root, "missing-directory")],
+      ["--html", root],
+    ]) {
+      const proc = Bun.spawn([process.execPath, "run", SCRIPT, ...args], { stdout: "pipe", stderr: "pipe" });
+      expect(await proc.exited).toBe(2);
+      expect(await new Response(proc.stderr).text()).toContain(args[0]);
+    }
   });
 });
 
@@ -241,6 +291,37 @@ describe("bilingual formatter", () => {
     expect(KIND_LABELS.en).toEqual({ element: "Element", pin: "Pin", rect: "Rectangle", square: "Square" });
     expect(KIND_LABELS.ja).toEqual({ element: "要素", pin: "ピン", rect: "矩形", square: "正方形" });
   });
+
+  test("formats interactive screen kind and live selector metadata", () => {
+    const markdown = buildMarkdown({
+      title: "Prototype",
+      lang: "en",
+      screens: [{ id: "html:demo", name: "demo.html", width: 820, height: 1180, kind: "html" }],
+      annotations: [{
+        id: "live1",
+        n: 1,
+        screenId: "html:demo",
+        kind: "element",
+        rect: [4, 8, 120, 32],
+        element: { role: "button", tag: "button", label: "Save", selector: "button.save" },
+        route: "/page2?tab=overview",
+        viewport: "820x1180",
+      }],
+    });
+    expect(markdown).toContain("## demo.html — Interactive HTML");
+    expect(markdown).toContain("- Element: role=button / tag=button / label=Save");
+    expect(markdown).toContain("- Selector: `button.save`");
+    expect(markdown).toContain("- Route: /page2?tab=overview");
+    expect(markdown).toContain("- Viewport: 820x1180");
+    const japanese = buildMarkdown({
+      lang: "ja",
+      screens: [{ id: "url:live", name: "localhost", width: 390, height: 844, kind: "url" }],
+      annotations: [{ id: "a1", n: 1, screenId: "url:live", kind: "pin", rect: [1, 2, 0, 0], route: "/home", viewport: "390x844" }],
+    });
+    expect(japanese).toContain("localhost — ライブ URL");
+    expect(japanese).toContain("- ルート: /home");
+    expect(japanese).toContain("- ビューポート: 390x844");
+  });
 });
 
 describe("cross-platform", () => {
@@ -250,6 +331,30 @@ describe("cross-platform", () => {
     expect(openBrowserCommand("linux", url)).toEqual(["xdg-open", url]);
     expect(openBrowserCommand("win32", url)).toEqual(["cmd", "/c", "start", "", url]);
     expect(openBrowserCommand("freebsd" as NodeJS.Platform, url)).toBeNull();
+  });
+});
+
+describe("repository hygiene", () => {
+  test("tracked and untracked text deliverables contain no emoji", () => {
+    const repository = resolve(import.meta.dir, "..");
+    const files = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "-z"], {
+      cwd: repository,
+    })
+      .toString("utf8")
+      .split("\0")
+      .filter(Boolean);
+    for (const file of files) {
+      const bytes = readFileSync(join(repository, file));
+      if (bytes.includes(0) || !Buffer.from(bytes.toString("utf8"), "utf8").equals(bytes)) continue;
+      expect(bytes.toString("utf8"), `${file} contains an emoji`).not.toMatch(/\p{Extended_Pictographic}/u);
+    }
+  });
+
+  test("package dependencies remain empty and CLI remains executable", () => {
+    const repository = resolve(import.meta.dir, "..");
+    const packageJson = JSON.parse(readFileSync(join(repository, "package.json"), "utf8"));
+    expect(packageJson.dependencies).toEqual({});
+    expect(statSync(SCRIPT).mode & 0o777).toBe(0o755);
   });
 });
 
@@ -282,6 +387,26 @@ describe("path containment", () => {
       rmSync(targetLink);
     }
   });
+
+  test("contains nested paths and rejects traversal or escaping symlinks", () => {
+    mkdirSync(join(dir, "assets"));
+    writeFileSync(join(dir, "assets", "site.css"), "body{}");
+    expect(containedSubpath(dir, "assets/site.css", true)).toBe(join(dir, "assets", "site.css"));
+    for (const invalid of ["", "/etc/passwd", "../secret", "assets//site.css", "assets\\site.css", "assets/\0x"]) {
+      expect(() => containedSubpath(dir, invalid, true)).toThrow();
+    }
+    if (linkCreated) {
+      expect(() => containedSubpath(dir, "03_link.png", true)).toThrow("escapes");
+    }
+    const dangling = join(dir, "dangling-local.txt");
+    if (trySymlinkFile(join(outside, "missing-local.txt"), dangling)) {
+      try {
+        expect(() => containedSubpath(dir, "dangling-local.txt", false)).toThrow("escapes");
+      } finally {
+        rmSync(dangling);
+      }
+    }
+  });
 });
 
 describe("image sizes", () => {
@@ -308,6 +433,7 @@ describe("server", () => {
     const res = await fetch(server.url);
     expect(res.status).toBe(200);
     expect(res.headers.get("content-security-policy")).toContain("default-src 'self'");
+    expect(res.headers.get("content-security-policy")).toContain("frame-src 'self' blob:");
     const html = await res.text();
     expect(html).toContain("window.__UI_FIXER__");
     expect(html).toContain(server.token);
@@ -401,8 +527,10 @@ describe("server", () => {
         kind: "element",
         rect: [10, 20, 30, 12],
         element: { role: "AXButton", label: "Send", identifier: "send" },
-      tags: ["位置・余白"],
+        tags: ["位置・余白"],
         comment: "右へ 8px\n余白を揃える",
+        route: "/settings?tab=profile",
+        viewport: "820x1180",
       },
       { id: "a2", n: 2, screenId: "dir:01_main.png", kind: "square", rect: [60, 10, 40, 40], tags: [], comment: "" },
       { id: "a3", n: 3, screenId: "dir:02_plain.png", kind: "pin", rect: [32, 24, 0, 0], tags: ["削除"], comment: "消す" },
@@ -427,6 +555,8 @@ describe("server", () => {
     expect(md).toContain("[10, 20, 30, 12] px / [8.33%, 25%, 25%, 15%]");
     expect(md).toContain("- 要素: role=AXButton / label=Send / identifier=send");
     expect(md).toContain("- 意図: 位置・余白");
+    expect(md).toContain("- ルート: /settings?tab=profile");
+    expect(md).toContain("- ビューポート: 820x1180");
     expect(md).toContain("  > 右へ 8px\n  > 余白を揃える");
     expect(md).toContain("### #2 正方形");
     expect(md).toContain("### #3 ピン");
@@ -438,6 +568,8 @@ describe("server", () => {
     const json = JSON.parse(readFileSync(join(out, "feedback.json"), "utf8"));
     expect(json.annotations).toHaveLength(4);
     expect(json.annotations[0].element.label).toBe("Send");
+    expect(json.annotations[0].route).toBe("/settings?tab=profile");
+    expect(json.annotations[0].viewport).toBe("820x1180");
     expect(json.lang).toBe("ja");
 
     for (const file of ["annotated/01_main_annotated.png", "annotated/02_plain_annotated.png", "crops/a1.png", "crops/a3.png"]) {
@@ -478,6 +610,101 @@ describe("server", () => {
     expect(data.markdown).toContain("### #1 Pin");
     expect(data.markdown).toContain("  > (no note)");
     expect(JSON.parse(readFileSync(join(out, "feedback.json"), "utf8")).lang).toBe("en");
+  });
+
+  test("serves local HTML pages and contained relative assets", async () => {
+    const htmlDir = join(root, "html-prototype");
+    mkdirSync(join(htmlDir, "assets"), { recursive: true });
+    writeFileSync(join(htmlDir, "index.html"), '<!doctype html><link rel="stylesheet" href="assets/site.css"><button>Save</button>');
+    writeFileSync(join(htmlDir, "assets", "site.css"), "button{color:green}");
+    const localServer = startServer({
+      ...parseArgs(["--dir", htmlDir, "--no-open"]),
+      port: 0,
+    });
+    try {
+      const listing = await (await fetch(new URL("/api/screens", localServer.url))).json();
+      const screen = listing.screens.find((item: { kind: string }) => item.kind === "html");
+      expect(screen.name).toBe("index.html");
+      expect(screen.width).toBe(1440);
+      const page = await fetch(new URL(screen.url, localServer.url));
+      expect(page.status).toBe(200);
+      expect(await page.text()).toContain("Save");
+      const css = await fetch(new URL("/__ui-fixer__/local/assets/site.css", localServer.url));
+      expect(css.status).toBe(200);
+      expect(css.headers.get("content-type")).toContain("text/css");
+      expect(await css.text()).toContain("color:green");
+      expect((await fetch(new URL("/__ui-fixer__/local/%2e%2e/secret.txt", localServer.url))).status).toBeGreaterThanOrEqual(400);
+    } finally {
+      localServer.stop();
+    }
+  });
+
+  test("proxies loopback requests, rewrites origin, and blocks external redirects", async () => {
+    let receivedOrigin: string | null = null;
+    let receivedToken: string | null = null;
+    const upstream = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        const path = new URL(request.url).pathname;
+        if (path === "/api/ping") {
+          receivedOrigin = request.headers.get("origin");
+          receivedToken = request.headers.get("x-ui-fixer-token");
+          return Response.json({ method: request.method, body: await request.text() });
+        }
+        if (path === "/redirect") return new Response(null, { status: 302, headers: { location: "https://example.com/escape" } });
+        if (path === "/page2") return new Response("<h1>Page 2</h1>", {
+          headers: {
+            "content-type": "text/html",
+            "x-frame-options": "DENY",
+            "content-security-policy": "default-src 'self'; frame-ancestors 'none'; script-src 'self'",
+          },
+        });
+        return new Response("upstream");
+      },
+    });
+    const proxy = startServer({
+      ...parseArgs([`--url`, `http://127.0.0.1:${upstream.port}`, "--no-open"]),
+      port: 0,
+    });
+    try {
+      expect(proxy.url).toContain("/__ui-fixer__/");
+      expect((await fetch(new URL("/page2", proxy.url), { headers: { host: "elsewhere.example" } })).status).toBe(403);
+      const redirectStudio = await fetch(new URL("/__ui-fixer__", proxy.url), { redirect: "manual" });
+      expect(redirectStudio.status).toBe(302);
+      expect(redirectStudio.headers.get("location")).toBe("/__ui-fixer__/");
+      const page = await fetch(new URL("/page2", proxy.url));
+      expect(await page.text()).toContain("Page 2");
+      expect(page.headers.get("x-frame-options")).toBeNull();
+      expect(page.headers.get("content-security-policy")).not.toContain("frame-ancestors");
+      const postResult = await fetch(new URL("/api/ping", proxy.url), {
+        method: "POST",
+        headers: {
+          origin: `http://127.0.0.1:${proxy.port}`,
+          "x-ui-fixer-token": "never-forward",
+          "content-type": "text/plain",
+        },
+        body: "payload",
+      });
+      expect(await postResult.json()).toEqual({ method: "POST", body: "payload" });
+      expect(receivedOrigin).toBe(`http://127.0.0.1:${upstream.port}`);
+      expect(receivedToken).toBeNull();
+      const blocked = await fetch(new URL("/redirect", proxy.url), { redirect: "manual" });
+      expect(blocked.status).toBe(403);
+      expect(await blocked.json()).toEqual({ error: "upstream redirect outside loopback target blocked" });
+      const deadUpstream = startServer({
+        ...parseArgs(["--url", "http://127.0.0.1:1", "--no-open"]),
+        port: 0,
+      });
+      try {
+        expect((await fetch(new URL("/never", deadUpstream.url))).status).toBe(502);
+      } finally {
+        deadUpstream.stop();
+      }
+    } finally {
+      proxy.stop();
+      upstream.stop(true);
+    }
   });
 });
 
@@ -544,6 +771,40 @@ describe("Playwright elements adapter", () => {
 });
 
 describe("--build-static", () => {
+  test("embeds a single HTML prototype without leaking its local path", () => {
+    const prototypeDir = join(root, "static-prototype");
+    mkdirSync(prototypeDir);
+    const source = join(prototypeDir, "prototype.html");
+    writeFileSync(source, "<!doctype html><button>Open</button>");
+    const target = join(root, "prototype-static.html");
+    const result = buildStatic(parseArgs(["--html", source, "--build-static", target, "--viewport", "820x1180"]));
+    const html = readFileSync(target, "utf8");
+    const configMarker = "<script>window.__UI_FIXER__ = ";
+    const configStart = html.indexOf(configMarker) + configMarker.length;
+    const config = JSON.parse(html.slice(configStart, html.indexOf(";</script>", configStart)));
+    expect(result.screens).toBe(1);
+    expect(config.screens[0]).toMatchObject({ kind: "html", html: "<!doctype html><button>Open</button>", url: "", width: 820 });
+    expect(html).not.toContain(prototypeDir);
+    expect(() => parseArgs(["--url", "http://localhost:3000", "--build-static", target])).toThrow(UsageError);
+  });
+
+  test("embeds HTML files found in a directory alongside image data URLs", () => {
+    const sourceDir = join(root, "static-dir");
+    mkdirSync(sourceDir);
+    writeFileSync(join(sourceDir, "01_page.htm"), "<!doctype html><h1>Directory prototype</h1>");
+    writeFileSync(join(sourceDir, "02_shot.png"), makePng(8, 8));
+    const target = join(root, "static-dir.html");
+    buildStatic(parseArgs(["--dir", sourceDir, "--build-static", target]));
+    const html = readFileSync(target, "utf8");
+    const marker = "<script>window.__UI_FIXER__ = ";
+    const start = html.indexOf(marker) + marker.length;
+    const config = JSON.parse(html.slice(start, html.indexOf(";</script>", start)));
+    expect(config.screens.map((screen: { kind: string }) => screen.kind)).toEqual(["image", "html"]);
+    expect(config.screens[0].url).toStartWith("data:image/png;base64,");
+    expect(config.screens[1]).toMatchObject({ name: "01_page.htm", html: "<!doctype html><h1>Directory prototype</h1>" });
+    expect(html).not.toContain(sourceDir);
+  });
+
   test("preserves replacement patterns in title and elements in live and static HTML", async () => {
     const patterns = ["$'", "$`", "$&", "$$"].join("|");
     const title = `Fixer ${patterns}`;

@@ -69,7 +69,35 @@ reviewing a `--build-static` single-file HTML export directly on a mobile device
   crop images.
 - Use the interface in English or Japanese. The language choice is saved in browser
   storage; `--lang` sets the initial language for that launch.
-- Run locally with zero external npm dependencies and no telemetry or network calls.
+- Run locally with zero external npm dependencies, no telemetry, and no external network calls.
+
+## Interactive HTML and live localhost review
+
+Open a local HTML prototype directly, or include HTML pages alongside screenshots in a
+directory. Relative assets are served only from that HTML file's directory or the selected
+`--dir`.
+
+```sh
+bun run src/cli.ts ./prototype.html
+bun run src/cli.ts --dir ./examples/demo
+```
+
+For an active local development server, proxy it through UI Fixer so it can be reviewed
+inside the stage:
+
+```sh
+bun run src/cli.ts --url http://localhost:3000
+```
+
+The studio opens at `/__ui-fixer__/`. Use **Interact (I)** to operate the page and
+**Annotate (A)** to select live DOM elements or mark regions. Desktop, Tablet, and Mobile
+viewport presets resize the live stage; the Route field navigates within the proxied
+server. Element annotations include a CSS selector captured from the live DOM.
+
+The proxy accepts only `localhost`, `127.0.0.1`, and `::1` upstream URLs, and blocks
+redirects to any other origin. It strips `X-UI-Fixer-Token` before forwarding requests.
+The studio removes the token from `window.__UI_FIXER__` after reading it, so scripts in
+the same-origin preview iframe cannot access it.
 
 ## Trackpad and keyboard
 
@@ -128,11 +156,15 @@ Coordinates: top-left image pixels [x, y, w, h] and % [x, y, w, h]
 
 - The local server binds exclusively to `127.0.0.1`.
 - Each run uses a random CSRF token in the `X-UI-Fixer-Token` header.
+- Live-server proxy targets are restricted to `localhost`, `127.0.0.1`, and `::1`; redirects
+  outside the selected loopback origin are blocked.
+- The CSRF token is removed from `window.__UI_FIXER__` before the preview iframe loads.
 - Requests are checked against allowed `Host` and `Origin` values.
 - File reads and writes use path containment checks that reject traversal and escaping
   symlinks, including dangling symlinks on write paths.
 - Uploaded images are limited to 20 MB.
-- The application has no external npm dependencies, telemetry, or network calls.
+- The application has no external npm dependencies, telemetry, or external network calls;
+  the optional development-server proxy only connects to an explicitly selected loopback host.
 
 ## License
 

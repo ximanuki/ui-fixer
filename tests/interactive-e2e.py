@@ -1,0 +1,297 @@
+#!/usr/bin/env python3
+"""Headless Chrome coverage for interactive HTML, live proxy, static HTML, and responsive UI."""
+
+import os
+import re
+import subprocess
+import tempfile
+import threading
+import urllib.error
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+
+ROOT = Path(__file__).resolve().parents[1]
+CHROME = os.environ.get(
+    "UI_FIXER_CHROME",
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+)
+
+
+class FixtureHandler(BaseHTTPRequestHandler):
+    def log_message(self, _format, *_args):
+        pass
+
+    def _send(self, status, body=b"", content_type="text/html; charset=utf-8", headers=None):
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        for key, value in (headers or {}).items():
+            self.send_header(key, value)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def do_GET(self):
+        path = self.path.split("?", 1)[0]
+        security = {
+            "X-Frame-Options": "DENY",
+            "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; script-src 'self'",
+        }
+        if path == "/app.css":
+            return self._send(200, b"body{font-family:sans-serif}button{padding:18px}", "text/css", security)
+        if path == "/app.js":
+            script = b"fetch('/api/ping',{method:'POST',headers:{'content-type':'text/plain'},body:'ping'}).then(r=>r.text()).then(t=>document.querySelector('#api-result').textContent=t)"
+            return self._send(200, script, "text/javascript", security)
+        if path == "/redirect":
+            return self._send(302, headers={"Location": "https://example.com/escape"})
+        if path == "/favicon.ico":
+            return self._send(204)
+        title = "Live page two" if path == "/page2" else "Live root"
+        body = (
+            "<!doctype html><html><head><link rel='stylesheet' href='/app.css'>"
+            "<script src='/app.js'></script></head><body>"
+            f"<h1>{title}</h1><button id='save-target' data-testid='save-target'>Save live change</button>"
+            "<div id='api-result'>waiting</div></body></html>"
+        ).encode()
+        return self._send(200, body, headers=security)
+
+    def do_POST(self):
+        size = int(self.headers.get("Content-Length", "0"))
+        body = self.rfile.read(size).decode()
+        origin = self.headers.get("Origin", "")
+        self._send(200, f"POST:{body};ORIGIN:{origin}".encode(), "text/plain")
+
+
+def start_upstream():
+    server = ThreadingHTTPServer(("127.0.0.1", 0), FixtureHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    return server
+
+
+def start_studio(args):
+    output = tempfile.TemporaryDirectory(prefix="ui-fixer-e2e-")
+    process = subprocess.Popen(
+        ["bun", "src/cli.ts", *args, "--out", output.name, "--no-open"],
+        cwd=ROOT,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    line = process.stdout.readline().strip()
+    match = re.search(r"(http://127\.0\.0\.1:\d+(?:/[^ ]*)?)", line)
+    if not match or output.name not in line:
+        stderr = process.stderr.read()
+        process.terminate()
+        output.cleanup()
+        raise AssertionError(f"UI Fixer did not start: {line} {stderr}")
+    return process, match.group(1), output
+
+
+def stop_studio(process, output):
+    process.terminate()
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait(timeout=5)
+    output.cleanup()
+
+
+def attach_error_checks(page):
+    errors = []
+    page.on("pageerror", lambda error: errors.append(f"page: {error}"))
+    page.on("console", lambda message: errors.append(f"console: {message.text} ({message.location.get('url', '')})") if message.type == "error" else None)
+    page.on("response", lambda response: print(f"HTTP {response.status} {response.url}") if response.status >= 400 else None)
+    return errors
+
+
+def click_live_element(page, selector):
+    page.locator("#liveFrame").wait_for(state="visible")
+    page.keyboard.press("a")
+    page.locator('[data-live-mode="annotate"]').wait_for(state="visible")
+    if "active" not in (page.locator('[data-live-mode="annotate"]').get_attribute("class") or ""):
+        page.locator('[data-live-mode="annotate"]').click()
+    page.wait_for_function(
+        """selector => {
+          const frame = document.querySelector('#liveFrame');
+          return !!(frame && frame.contentDocument && frame.contentDocument.querySelector(selector));
+        }""",
+        arg=selector,
+    )
+    coords = page.evaluate(
+        """selector => {
+          const frame = document.querySelector('#liveFrame');
+          const target = frame.contentDocument.querySelector(selector);
+          const r = target.getBoundingClientRect();
+          const fr = frame.getBoundingClientRect();
+          const sx = fr.width / frame.clientWidth;
+          const sy = fr.height / frame.clientHeight;
+          return {x: fr.left + (r.left + r.width / 2) * sx, y: fr.top + (r.top + r.height / 2) * sy};
+        }""",
+        selector,
+    )
+    page.mouse.move(coords["x"], coords["y"])
+    page.wait_for_function("() => !document.querySelector('#hoverTag').hidden")
+    page.mouse.click(coords["x"], coords["y"])
+    page.locator("#popSave").wait_for(state="visible")
+    page.locator("#popSave").click()
+
+
+def export_markdown(page):
+    page.locator("#exportBtn").click()
+    page.locator("#modal").wait_for(state="visible")
+    return page.locator("#modalText").input_value()
+
+
+def click_image_element(page):
+    point = page.evaluate("""async () => {
+      const data = await fetch('/api/screens').then(response => response.json());
+      const screen = data.screens.find(item => item.name === '01_dashboard.png');
+      const f = screen.elements.elements[0].frame;
+      const image = document.querySelector('#shot');
+      const r = image.getBoundingClientRect();
+      return {
+        x: r.left + (f[0] + f[2] / 2) * r.width / image.naturalWidth,
+        y: r.top + (f[1] + f[3] / 2) * r.height / image.naturalHeight
+      };
+    }""")
+    page.mouse.click(point["x"], point["y"])
+    page.locator("#popSave").wait_for(state="visible")
+    page.locator("#popText").fill("Preserve screenshot export coverage")
+    page.locator("#popSave").click()
+
+
+def run_e2e():
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True, executable_path=CHROME)
+
+        # R3: local HTML prototype and live DOM annotation.
+        proc, url, output = start_studio(["--html", "examples/demo/01_dashboard.html"])
+        page = browser.new_page(viewport={"width": 1440, "height": 900})
+        errors = attach_error_checks(page)
+        try:
+            page.goto(url, wait_until="load")
+            page.locator("#liveFrame").wait_for(state="visible")
+            assert page.locator('[data-live-mode="interact"]').get_attribute("class").find("active") >= 0
+            assert page.evaluate("window.__UI_FIXER__.token") is None
+            page.evaluate("""() => {
+              const button = document.querySelector('#liveFrame').contentDocument.querySelector('.primary-button');
+              button.addEventListener('click', () => button.setAttribute('data-e2e-clicked', 'yes'));
+            }""")
+            page.frame_locator("#liveFrame").locator(".primary-button").click()
+            assert page.frame_locator("#liveFrame").locator(".primary-button").get_attribute("data-e2e-clicked") == "yes"
+            page.keyboard.press("a")
+            assert "active" in page.locator('[data-live-mode="annotate"]').get_attribute("class")
+            page.keyboard.press("i")
+            assert "active" in page.locator('[data-live-mode="interact"]').get_attribute("class")
+            click_live_element(page, ".primary-button")
+            markdown = export_markdown(page)
+            assert "- Selector:" in markdown and "button" in markdown
+            assert not errors, errors
+            print("R3 PASS: local HTML, interact/annotate, DOM selector export; 0 browser errors")
+        finally:
+            page.close()
+            stop_studio(proc, output)
+
+        # R4: loopback proxy, same-origin POST, route navigation, and redirect block.
+        upstream = start_upstream()
+        proc, url, output = start_studio(["--url", f"http://127.0.0.1:{upstream.server_port}"])
+        page = browser.new_page(viewport={"width": 1440, "height": 900})
+        errors = attach_error_checks(page)
+        try:
+            page.goto(url, wait_until="load")
+            page.locator("#liveFrame").wait_for(state="visible")
+            frame = page.frame_locator("#liveFrame")
+            frame.locator("#api-result").get_by_text(re.compile("POST:ping;ORIGIN:http://127.0.0.1:")).wait_for()
+            assert page.locator("#liveFrame").evaluate("(f) => new URL(f.src).pathname") == "/"
+            page.locator("#routeInput").fill("/page2")
+            page.locator("#routeInput").press("Enter")
+            frame.get_by_role("heading", name="Live page two").wait_for()
+            page.wait_for_function("() => document.querySelector('#routeInput').value === '/page2'")
+            try:
+                urllib.request.urlopen(f"http://127.0.0.1:{page.locator('#liveFrame').evaluate('(f) => new URL(f.src).port')}/redirect")
+                raise AssertionError("external redirect should have been rejected")
+            except urllib.error.HTTPError as error:
+                assert error.code == 403
+                assert b"upstream redirect outside loopback target blocked" in error.read()
+            click_live_element(page, "#save-target")
+            markdown = export_markdown(page)
+            assert "- Route: /page2" in markdown
+            assert "- Selector:" in markdown
+            assert not errors, errors
+            print("R4 PASS: proxy assets/POST/route, external redirect blocked, route+selector export; 0 browser errors")
+        finally:
+            page.close()
+            stop_studio(proc, output)
+            upstream.shutdown()
+            upstream.server_close()
+
+        # R5 and R6: static srcdoc, file://, responsive EN/JA, and PNG compatibility.
+        static_path = ROOT / "tests" / "prototype-static.html"
+        subprocess.run(
+            ["bun", "run", "src/cli.ts", "--html", "examples/demo/01_dashboard.html", "--build-static", str(static_path)],
+            cwd=ROOT,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        assert str(ROOT) not in static_path.read_text(encoding="utf-8")
+        page = browser.new_page(viewport={"width": 1440, "height": 900})
+        errors = attach_error_checks(page)
+        try:
+            page.goto(static_path.as_uri(), wait_until="load")
+            page.locator("#liveFrame").wait_for(state="visible")
+            click_live_element(page, ".primary-button")
+            markdown = export_markdown(page)
+            assert "- Selector:" in markdown
+            assert not errors, errors
+            print("R5 PASS: file:// static HTML srcdoc, annotation and export; 0 browser errors")
+            page.locator("#modalClose").click()
+
+            dimensions = [(1440, 900), (1180, 820), (820, 1180), (844, 390), (667, 375), (390, 844)]
+            for language in ("en", "ja"):
+                page.locator(f'[data-lang="{language}"]').click()
+                for width, height in dimensions:
+                    page.set_viewport_size({"width": width, "height": height})
+                    page.wait_for_timeout(80)
+                    sizes = page.evaluate("""() => ({
+                      top: [document.querySelector('.topbar').scrollWidth, document.querySelector('.topbar').clientWidth],
+                      live: [document.querySelector('.live-bar').scrollWidth, document.querySelector('.live-bar').clientWidth]
+                    })""")
+                    assert sizes["top"][0] <= sizes["top"][1], (language, width, height, sizes)
+                    assert sizes["live"][0] <= sizes["live"][1], (language, width, height, sizes)
+            print("R6 PASS: responsive topbar/live-bar EN+JA at six viewport sizes")
+            page.close()
+
+            proc, url, output = start_studio(["--dir", "examples/demo"])
+            page = browser.new_page(viewport={"width": 1440, "height": 900})
+            errors = attach_error_checks(page)
+            try:
+                page.goto(url, wait_until="load")
+                page.locator("#shot").wait_for(state="visible")
+                page.wait_for_function("() => document.querySelector('#shot').naturalWidth > 0")
+                assert page.locator("#liveBar").is_hidden()
+                click_image_element(page)
+                markdown = export_markdown(page)
+                assert "Annotated image:" in markdown
+                assert "- Crop:" in markdown
+                assert not errors, errors
+                print("R6 PASS: existing PNG + elements.json snapping, PNG baking, and crop export")
+            finally:
+                page.close()
+                stop_studio(proc, output)
+        finally:
+            if not page.is_closed():
+                page.close()
+            if static_path.exists():
+                static_path.unlink()
+        browser.close()
+
+
+if __name__ == "__main__":
+    run_e2e()
