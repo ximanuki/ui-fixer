@@ -360,7 +360,11 @@ describe("repository hygiene", () => {
     const repository = resolve(import.meta.dir, "..");
     const packageJson = JSON.parse(readFileSync(join(repository, "package.json"), "utf8"));
     expect(packageJson.dependencies).toEqual({});
-    expect(statSync(SCRIPT).mode & 0o777).toBe(0o755);
+    const indexEntry = execFileSync("git", ["ls-files", "-s", "src/cli.ts"], { cwd: repository }).toString("utf8");
+    expect(indexEntry.startsWith("100755 ")).toBe(true);
+    if (process.platform !== "win32") {
+      expect(statSync(SCRIPT).mode & 0o777).toBe(0o755);
+    }
   });
 });
 
