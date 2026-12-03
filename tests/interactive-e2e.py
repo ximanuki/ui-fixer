@@ -431,6 +431,235 @@ def run_motion_review_e2e(browser):
         static_dir.cleanup()
 
 
+def run_optical_polish_e2e(browser):
+    proc, url, output = start_studio(["--html", "examples/demo/01_dashboard.html"])
+    page = browser.new_page(viewport={"width": 1440, "height": 900}, device_scale_factor=2)
+    errors = attach_error_checks(page)
+    try:
+        page.goto(url, wait_until="load")
+        page.locator("#liveFrame").wait_for(state="visible")
+        page.wait_for_function("""() => {
+          const frame = document.querySelector('#liveFrame');
+          return frame && frame.contentDocument && frame.contentDocument.readyState === 'complete';
+        }""")
+
+        page.keyboard.press("a")
+        page.wait_for_function("""() => {
+          const button = document.querySelector('[data-live-mode="annotate"]');
+          return button && button.classList.contains('active');
+        }""")
+        page.wait_for_function("""() => {
+          const frame = document.querySelector('#liveFrame');
+          return !!(frame && frame.contentDocument && frame.contentDocument.querySelector('.primary-button'));
+        }""")
+        coords = page.evaluate("""() => {
+          const frame = document.querySelector('#liveFrame');
+          const target = frame.contentDocument.querySelector('.primary-button');
+          const r = target.getBoundingClientRect();
+          const fr = frame.getBoundingClientRect();
+          return {
+            x: fr.left + (r.left + r.width / 2) * fr.width / frame.clientWidth,
+            y: fr.top + (r.top + r.height / 2) * fr.height / frame.clientHeight
+          };
+        }""")
+        page.mouse.move(coords["x"], coords["y"])
+        page.wait_for_function("() => !document.querySelector('#hoverTag').hidden")
+        page.mouse.click(coords["x"], coords["y"])
+        page.locator("#popSave").wait_for(state="visible")
+        page.locator(".popover .tag").first.wait_for(state="visible")
+
+        screenshot_dir = os.environ.get("UI_FIXER_OPTICAL_SCREENSHOT_DIR")
+        for language in ("en", "ja"):
+            page.locator(f'[data-lang="{language}"]').click()
+            page.wait_for_timeout(50)
+            targets = page.evaluate("""() => [
+              document.querySelector('#modeBadge'),
+              ...document.querySelectorAll('.topbar .tool'),
+              document.querySelector('#zoomFit'),
+              ...document.querySelectorAll('.live-mode-button'),
+              document.querySelector('#motionFreeze'),
+              document.querySelector('#liveReload'),
+              ...document.querySelectorAll('.panel .seg button'),
+              ...document.querySelectorAll('.lang-option'),
+              document.querySelector('#screenCount'),
+              document.querySelector('#exportBtn'),
+              document.querySelector('.popover .tag')
+            ].filter(element => element && element.getClientRects().length).map(element => {
+              const label = element.matches('[data-i18n]') ? element : element.querySelector('[data-i18n]');
+              const root = label || element;
+              const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+              let textNode = null;
+              while (walker.nextNode()) {
+                if (walker.currentNode.nodeValue.trim()) {
+                  textNode = walker.currentNode;
+                  break;
+                }
+              }
+              if (!textNode) return {selector: element.id || element.className, missingText: true};
+              const range = document.createRange();
+              range.setStart(textNode, 0);
+              range.setEnd(textNode, textNode.nodeValue.length);
+              const textRect = range.getBoundingClientRect();
+              const boxRect = element.getBoundingClientRect();
+              const svg = element.querySelector('svg');
+              const kbd = element.querySelector('kbd');
+              const center = rect => (rect.top + rect.bottom) / 2;
+              return {
+                selector: element.id || element.getAttribute('data-live-mode') || element.className,
+                text: textNode.nodeValue,
+                delta: center(textRect) - center(boxRect),
+                svgDelta: svg ? center(svg.getBoundingClientRect()) - center(boxRect) : null,
+                kbdDelta: kbd ? center(kbd.getBoundingClientRect()) - center(boxRect) : null
+              };
+            })""")
+            assert targets, (language, "no optical targets found")
+            optical_failures = []
+            for target in targets:
+                if target.get("missingText") or abs(target["delta"]) > 0.6:
+                    optical_failures.append(target)
+                if target["svgDelta"] is not None and abs(target["svgDelta"]) > 0.5:
+                    optical_failures.append(target)
+                if target["kbdDelta"] is not None and abs(target["kbdDelta"]) > 0.5:
+                    optical_failures.append(target)
+            assert not optical_failures, (language, optical_failures)
+
+            spacing = page.evaluate("""() => {
+              const rangeRect = element => {
+                const label = element.querySelector('[data-i18n]');
+                const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+                while (walker.nextNode()) {
+                  if (walker.currentNode.nodeValue.trim()) {
+                    const range = document.createRange();
+                    range.setStart(walker.currentNode, 0);
+                    range.setEnd(walker.currentNode, walker.currentNode.nodeValue.length);
+                    return range.getBoundingClientRect();
+                  }
+                }
+                return null;
+              };
+              return [
+                ...Array.from(document.querySelectorAll('.topbar .tool'), button => {
+                  const svg = button.querySelector('svg');
+                  const label = rangeRect(button);
+                  const kbd = button.querySelector('kbd');
+                  return {kind: 'tool', icon: svg.getBoundingClientRect(), label, kbd: kbd.getBoundingClientRect()};
+                }),
+                ...Array.from(document.querySelectorAll('.live-mode-button'), button => {
+                  const label = rangeRect(button);
+                  const kbd = button.querySelector('kbd');
+                  return {kind: 'live-mode', label, kbd: kbd.getBoundingClientRect()};
+                }),
+                (() => {
+                  const button = document.querySelector('#motionFreeze');
+                  const label = rangeRect(button);
+                  const kbd = button.querySelector('kbd');
+                  return {kind: 'freeze', label, kbd: kbd.getBoundingClientRect()};
+                })()
+              ];
+            }""")
+            assert len(spacing) == 8, (language, spacing)
+            for measurement in spacing:
+                label = measurement["label"]
+                kbd = measurement["kbd"]
+                gap_to_kbd = kbd["x"] - (label["x"] + label["width"])
+                if measurement["kind"] == "tool":
+                    gap_to_text = label["x"] - (measurement["icon"]["x"] + measurement["icon"]["width"])
+                    assert 5 <= gap_to_text <= 7, (language, measurement["kind"], gap_to_text)
+                    assert 5 <= gap_to_kbd <= 7, (language, measurement["kind"], gap_to_kbd)
+                elif measurement["kind"] == "live-mode":
+                    assert 4 <= gap_to_kbd <= 6, (language, measurement["kind"], gap_to_kbd)
+                else:
+                    assert 5 <= gap_to_kbd <= 7, (language, measurement["kind"], gap_to_kbd)
+
+            compound_buttons = page.evaluate("""() => [
+              ...document.querySelectorAll('.topbar .tool'),
+              ...document.querySelectorAll('.live-mode-button'),
+              document.querySelector('#motionFreeze'),
+              ...document.querySelectorAll('.drawer-toggle')
+            ].map(button => ({
+              text: button.textContent,
+              innerText: button.innerText,
+              label: button.querySelector('[data-i18n]').textContent,
+              sizers: Array.from(button.querySelectorAll('.btn-sizer'), sizer => ({
+                text: sizer.textContent,
+                hidden: sizer.getAttribute('aria-hidden')
+              }))
+            }))""")
+            for button in compound_buttons:
+                assert button["text"].count(button["label"]) == 1, (language, button)
+                assert button["innerText"].count(button["label"]) == 1, (language, button)
+                assert len(button["sizers"]) == 2, (language, button)
+                assert all(sizer == {"text": "", "hidden": "true"} for sizer in button["sizers"]), (language, button)
+
+            freeze_before = page.locator("#motionFreeze").bounding_box()
+            page.locator("#motionFreeze").click()
+            page.wait_for_function("() => document.querySelector('#motionFreeze').getAttribute('aria-pressed') === 'true'")
+            resume_alignment = page.evaluate("""() => {
+              const button = document.querySelector('#motionFreeze');
+              const label = button.querySelector('[data-i18n]');
+              const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+              walker.nextNode();
+              const range = document.createRange();
+              range.setStart(walker.currentNode, 0);
+              range.setEnd(walker.currentNode, walker.currentNode.nodeValue.length);
+              const text = range.getBoundingClientRect();
+              const box = button.getBoundingClientRect();
+              const kbd = button.querySelector('kbd').getBoundingClientRect();
+              return {
+                text: walker.currentNode.nodeValue,
+                delta: (text.top + text.bottom - box.top - box.bottom) / 2,
+                gapToKbd: kbd.left - text.right,
+                content: button.textContent,
+                innerText: button.innerText
+              };
+            }""")
+            assert abs(resume_alignment["delta"]) <= 0.6, (language, resume_alignment)
+            assert 5 <= resume_alignment["gapToKbd"] <= 7, (language, resume_alignment)
+            expected_resume = "Resume" if language == "en" else "再開"
+            assert resume_alignment["text"].startswith(expected_resume), (language, resume_alignment)
+            assert resume_alignment["content"].count(expected_resume) == 1, (language, resume_alignment)
+            assert resume_alignment["innerText"].count(expected_resume) == 1, (language, resume_alignment)
+            freeze_after = page.locator("#motionFreeze").bounding_box()
+            assert abs(freeze_before["width"] - freeze_after["width"]) <= 1, (language, freeze_before, freeze_after)
+            page.locator("#motionFreeze").click()
+            page.wait_for_function("() => document.querySelector('#motionFreeze').getAttribute('aria-pressed') === 'false'")
+            freeze_text = "Freeze" if language == "en" else "一時停止"
+            freeze_purity = page.locator("#motionFreeze").evaluate(
+                """button => ({
+                  content: button.textContent,
+                  innerText: button.innerText,
+                  label: button.querySelector('[data-i18n]').textContent
+                })"""
+            )
+            assert freeze_purity["label"].startswith(freeze_text), (language, freeze_purity)
+            assert freeze_purity["content"].count(freeze_text) == 1, (language, freeze_purity)
+            assert freeze_purity["innerText"].count(freeze_text) == 1, (language, freeze_purity)
+
+            if screenshot_dir:
+                clip_height = page.evaluate("""() => {
+                  const top = document.querySelector('.topbar').getBoundingClientRect();
+                  const live = document.querySelector('.live-bar').getBoundingClientRect();
+                  return Math.ceil(Math.max(top.bottom, live.bottom));
+                }""")
+                page.screenshot(
+                    path=os.path.join(screenshot_dir, f"ui-fixer-optical-worker-{language}.png"),
+                    clip={"x": 0, "y": 0, "width": 1440, "height": clip_height},
+                    animations="disabled",
+                )
+
+        page.set_viewport_size({"width": 1100, "height": 760})
+        page.wait_for_timeout(60)
+        icon_widths = page.locator(".topbar .tool svg").evaluate_all(
+            "elements => elements.map(element => element.getBoundingClientRect().width)"
+        )
+        assert len(icon_widths) == 5 and all(width >= 14 for width in icon_widths), icon_widths
+        assert not errors, errors
+        print("O1 PASS: EN/JA optical centering, whole-button spacing, text purity, and 1100px icon visibility")
+    finally:
+        page.close()
+        stop_studio(proc, output)
+
+
 def run_e2e():
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True, executable_path=CHROME)
@@ -470,6 +699,7 @@ def run_e2e():
 
         run_motion_review_e2e(browser)
         run_wheel_pan_e2e(browser)
+        run_optical_polish_e2e(browser)
 
         # R4: loopback proxy, same-origin POST, route navigation, and redirect block.
         upstream = start_upstream()

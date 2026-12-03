@@ -53,12 +53,19 @@ svg {
 }
 
 kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 17px;
   font: 10.5px/1 var(--mono);
-  padding: 2px 4px;
+  padding: 0 4px;
   border-radius: 4px;
   border: 1px solid var(--line-2);
   color: var(--muted);
   background: rgba(255, 255, 255, 0.02);
+  line-height: 1;
+  flex: none;
 }
 
 .spacer {
@@ -116,12 +123,17 @@ kbd {
 }
 
 .mode-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
   font-size: 10.5px;
   color: var(--muted);
   border: 1px solid var(--line-2);
   border-radius: 999px;
-  padding: 1px 7px;
+  padding: 0 8px;
   white-space: nowrap;
+  line-height: 1;
 }
 
 .mode-badge:empty {
@@ -154,6 +166,9 @@ kbd {
 }
 
 .lang-option {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-width: 29px;
   height: 26px;
   padding: 0 5px;
@@ -162,6 +177,7 @@ kbd {
   background: transparent;
   color: var(--faint);
   font: 600 10px var(--mono);
+  line-height: 1;
 }
 
 .lang-option:hover {
@@ -176,6 +192,7 @@ kbd {
 .tool {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   height: 32px;
   padding: 0 9px;
@@ -184,6 +201,7 @@ kbd {
   background: transparent;
   color: var(--muted);
   white-space: nowrap;
+  line-height: 1;
 }
 
 .tool svg,
@@ -223,10 +241,11 @@ kbd {
   color: var(--text);
   white-space: nowrap;
   font-size: 11px;
+  line-height: 1;
 }
 
 .drawer-toggle .count {
-  padding: 1px 5px;
+  padding: 0 5px;
   font-size: 10px;
 }
 
@@ -263,6 +282,7 @@ kbd {
   border-radius: 7px;
   background: transparent;
   color: var(--muted);
+  line-height: 1;
 }
 
 .icon-btn:hover:not(:disabled),
@@ -287,6 +307,8 @@ kbd {
   background: transparent;
   color: var(--muted);
   white-space: nowrap;
+  justify-content: center;
+  line-height: 1;
 }
 
 .text-btn.danger:hover {
@@ -303,6 +325,7 @@ kbd {
 .primary-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   height: 32px;
   padding: 0 12px;
@@ -311,6 +334,7 @@ kbd {
   background: var(--accent);
   color: var(--accent-ink);
   font-weight: 600;
+  line-height: 1;
 }
 
 .primary-btn kbd {
@@ -332,16 +356,23 @@ kbd {
   border-bottom: 1px solid var(--line);
   color: var(--muted);
   font-size: 12px;
+  line-height: 1;
   flex: none;
 }
 
 .count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
   font: 11px var(--mono);
   color: var(--muted);
   background: var(--panel-2);
   border: 1px solid var(--line);
   border-radius: 999px;
-  padding: 1px 7px;
+  padding: 0 6px;
+  line-height: 1;
 }
 
 /* ---------- filmstrip ---------- */
@@ -418,20 +449,27 @@ kbd {
   border-radius: 999px;
   background: var(--coral);
   color: #1b0d0d;
-  font: 600 11px/20px var(--mono);
+  display: inline-grid;
+  place-items: center;
+  font: 600 11px/1 var(--mono);
   text-align: center;
+  line-height: 1;
 }
 
 .thumb .thumb-source {
   position: absolute;
   top: 6px;
   left: 6px;
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
   font-size: 10px;
   padding: 0 6px;
   border-radius: 999px;
   background: rgba(13, 17, 16, 0.8);
   color: var(--amber);
   border: 1px solid rgba(252, 211, 77, 0.35);
+  line-height: 1;
 }
 
 .dropzone {
@@ -522,6 +560,8 @@ body.dragging-file .dropzone {
   font-size: 11px;
   white-space: nowrap;
   cursor: pointer;
+  justify-content: center;
+  line-height: 1;
 }
 
 .live-mode-button.active {
@@ -542,13 +582,14 @@ body.dragging-file .dropzone {
   color: var(--muted);
   font-size: 10px;
   white-space: nowrap;
+  line-height: 1;
 }
 
 .live-control select,
 .live-control input {
   min-width: 0;
   height: 28px;
-  padding: 3px 6px;
+  padding: 0 8px;
   border: 1px solid var(--line);
   border-radius: 5px;
   outline: none;
@@ -556,6 +597,7 @@ body.dragging-file .dropzone {
   color: var(--text);
   font: inherit;
   font-size: 11px;
+  line-height: 1;
 }
 
 .motion-control {
@@ -577,6 +619,7 @@ body.dragging-file .dropzone {
   font: inherit;
   font-size: 11px;
   white-space: nowrap;
+  line-height: 1;
 }
 
 .live-freeze-btn:hover {
@@ -879,8 +922,9 @@ body.dragging-file .dropzone {
 }
 
 .badge {
-  display: inline-grid;
-  place-items: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-width: 24px;
   height: 22px;
   padding: 0 6px;
@@ -889,6 +933,7 @@ body.dragging-file .dropzone {
   background: var(--coral);
   color: #1b0d0d;
   flex: none;
+  line-height: 1;
 }
 
 .badge.k-element {
@@ -908,6 +953,9 @@ body.dragging-file .dropzone {
 }
 
 .tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   height: 24px;
   padding: 0 9px;
   border-radius: 999px;
@@ -915,6 +963,7 @@ body.dragging-file .dropzone {
   background: transparent;
   color: var(--muted);
   font-size: 11.5px;
+  line-height: 1;
 }
 
 .tag:hover {
@@ -969,6 +1018,9 @@ body.dragging-file .dropzone {
 }
 
 .seg button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   height: 26px;
   padding: 0 12px;
   border: 0;
@@ -976,6 +1028,7 @@ body.dragging-file .dropzone {
   background: transparent;
   color: var(--muted);
   font-size: 12px;
+  line-height: 1;
 }
 
 .seg button.active {
@@ -1103,11 +1156,15 @@ body.dragging-file .dropzone {
 }
 
 .card-tags span {
+  display: inline-flex;
+  align-items: center;
   font-size: 10.5px;
-  padding: 1px 7px;
+  height: 20px;
+  padding: 0 7px;
   border-radius: 999px;
   border: 1px solid rgba(164, 218, 198, 0.4);
   color: var(--accent);
+  line-height: 1;
 }
 
 .card-comment {
@@ -1142,6 +1199,11 @@ body.dragging-file .dropzone {
   color: var(--accent-ink);
   font-weight: 700;
   font-size: 13.5px;
+  line-height: 1;
+}
+
+.cta > [data-i18n] {
+  transform: translateY(0.75px);
 }
 
 .cta:hover:not(:disabled) {
@@ -1282,6 +1344,7 @@ body.dragging-file .dropzone {
   display: inline-grid;
   align-items: center;
   justify-items: center;
+  line-height: 1;
 }
 
 .i18n-stable > .i18n-label,
@@ -1289,6 +1352,19 @@ body.dragging-file .dropzone {
 .i18n-stable::after {
   grid-area: 1 / 1;
   white-space: nowrap;
+}
+
+.i18n-stable > .i18n-label {
+  display: block;
+  line-height: 1;
+}
+
+.live-control > span[data-i18n],
+.filmstrip .pane-head > span[data-i18n] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
 }
 
 .i18n-stable::before {
@@ -1345,8 +1421,55 @@ body.dragging-file .dropzone {
   justify-content: center;
 }
 
+.tool.has-stable-btn,
+.live-mode-button.has-stable-btn,
+.live-freeze-btn.has-stable-btn {
+  display: inline-grid;
+  place-items: center;
+  line-height: 1;
+}
+
+.drawer-toggle.has-stable-btn {
+  display: none;
+}
+
+.btn-content,
+.btn-sizer {
+  grid-area: 1 / 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: inherit;
+  white-space: nowrap;
+  line-height: 1;
+}
+
+.btn-sizer {
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+
+.sizer-icon {
+  width: 17px;
+  height: 0;
+  flex: none;
+}
+
+.sizer-text::before,
+.sizer-kbd::before,
+.sizer-count::before {
+  content: attr(data-text);
+}
+
 @media (max-width: 1280px) {
   .tool kbd {
+    display: none;
+  }
+
+  .tool .sizer-kbd {
     display: none;
   }
 
@@ -1371,7 +1494,8 @@ body.dragging-file .dropzone {
 }
 
 @media (max-width: 1140px) {
-  .tool span {
+  .tool [data-i18n],
+  .tool .btn-sizer {
     display: none;
   }
 
@@ -1422,6 +1546,12 @@ body.dragging-file .dropzone {
 
   .drawer-toggle {
     display: inline-flex;
+  }
+
+  .drawer-toggle.has-stable-btn {
+    display: inline-grid;
+    place-items: center;
+    line-height: 1;
   }
 
   .filmstrip,
@@ -1540,8 +1670,14 @@ body.dragging-file .dropzone {
     font-size: 10px;
   }
 
+  .drawer-toggle.has-stable-btn {
+    display: inline-grid;
+    place-items: center;
+    line-height: 1;
+  }
+
   .drawer-toggle .count {
-    padding: 1px 4px;
+    padding: 0 4px;
     font-size: 9px;
   }
 

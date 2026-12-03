@@ -362,17 +362,77 @@
     element.appendChild(stable);
   }
 
+  function stabilizeCompoundButton(button, variants) {
+    if (!button || button.classList.contains("has-stable-btn")) return;
+    var content = node("span", "btn-content");
+    while (button.firstChild) content.appendChild(button.firstChild);
+    button.appendChild(content);
+    variants.forEach(function (variant) {
+      var sizer = node("span", "btn-sizer");
+      sizer.setAttribute("aria-hidden", "true");
+      if (variant.icon) sizer.appendChild(node("span", "sizer-icon"));
+      var text = node("span", "sizer-text");
+      text.setAttribute("data-text", variant.text);
+      sizer.appendChild(text);
+      if (variant.kbd) {
+        var kbd = node("kbd", "sizer-kbd");
+        kbd.setAttribute("data-text", variant.kbd);
+        sizer.appendChild(kbd);
+      }
+      if (variant.count) {
+        var count = node("span", "count sizer-count");
+        count.setAttribute("data-text", variant.count);
+        sizer.appendChild(count);
+      }
+      button.appendChild(sizer);
+    });
+    button.classList.add("has-stable-btn");
+  }
+
   function initStableI18nWidths() {
-    document
-      .querySelectorAll(".topbar [data-i18n], .live-bar [data-i18n], .panel .seg [data-i18n], .filmstrip .pane-head [data-i18n]")
-      .forEach(function (element) {
+    document.querySelectorAll(".topbar .tool").forEach(function (button) {
+      var label = button.querySelector("[data-i18n]");
+      var key = label && label.getAttribute("data-i18n");
+      if (!key) return;
+      var kbd = button.querySelector("kbd");
+      stabilizeCompoundButton(button, [
+        { icon: true, text: STRINGS.en[key] || label.textContent, kbd: kbd ? kbd.textContent : "" },
+        { icon: true, text: STRINGS.ja[key] || label.textContent, kbd: kbd ? kbd.textContent : "" },
+      ]);
+    });
+    document.querySelectorAll(".live-mode-button").forEach(function (button) {
+      var label = button.querySelector("[data-i18n]");
+      var key = label && label.getAttribute("data-i18n");
+      if (!key) return;
+      var kbd = button.querySelector("kbd");
+      stabilizeCompoundButton(button, [
+        { text: STRINGS.en[key] || label.textContent, kbd: kbd ? kbd.textContent : "" },
+        { text: STRINGS.ja[key] || label.textContent, kbd: kbd ? kbd.textContent : "" },
+      ]);
+    });
+    if (el.motionFreeze) {
+      stabilizeCompoundButton(el.motionFreeze, [
+        { text: STRINGS.en.resume, kbd: "F" },
+        { text: STRINGS.ja.freeze, kbd: "F" },
+      ]);
+    }
+    document.querySelectorAll(".drawer-toggle").forEach(function (button) {
+      var label = button.querySelector("[data-i18n]");
+      var key = label && label.getAttribute("data-i18n");
+      if (!key) return;
+      stabilizeCompoundButton(button, [
+        { text: STRINGS.en[key] || label.textContent, count: "99" },
+        { text: STRINGS.ja[key] || label.textContent, count: "99" },
+      ]);
+    });
+
+    ["#zoomFit", "#liveReload", ".panel .seg button", ".live-control > span", ".filmstrip .pane-head > span"].forEach(function (selector) {
+      document.querySelectorAll(selector).forEach(function (element) {
+        if (!element.hasAttribute("data-i18n")) return;
         var key = element.getAttribute("data-i18n");
-        if (el.motionFreeze && el.motionFreeze.contains(element)) {
-          setStableLabel(element, STRINGS.en.resume, STRINGS.ja.freeze, STRINGS.en.freeze);
-        } else {
-          setStableLabel(element, STRINGS.en[key] || element.textContent, STRINGS.ja[key] || element.textContent, STRINGS.en[key] || element.textContent);
-        }
+        setStableLabel(element, STRINGS.en[key] || element.textContent, STRINGS.ja[key] || element.textContent, STRINGS.en[key] || element.textContent);
       });
+    });
     setStableLabel(
       el.modeBadge,
       STATIC ? STRINGS.en.modeStatic : STRINGS.en.modeServer,

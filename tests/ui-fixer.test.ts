@@ -1065,12 +1065,23 @@ describe("static assets", () => {
     expect(css).toContain(".icon-btn.drawer-close");
     expect(css).toContain(".icon-btn.tablet-fit");
     expect(css.indexOf(".i18n-stable {")).toBeLessThan(css.indexOf("@media"));
+    expect(css).toContain(".tool.has-stable-btn");
+    expect(css).toContain(".live-mode-button.has-stable-btn");
+    expect(css).toContain(".live-freeze-btn.has-stable-btn");
+    expect(css).toContain(".drawer-toggle.has-stable-btn");
+    expect(css).toContain(".btn-content,\n.btn-sizer {");
+    expect(css).toContain("content: attr(data-text);");
+    expect(css).toContain(".tool [data-i18n],\n  .tool .btn-sizer");
+    expect(css).not.toContain(".tool span {\n    display: none;");
+    expect(css).toContain(".i18n-stable > .i18n-label {\n  display: block;\n  line-height: 1;");
+    expect(css).toContain(".mode-badge {\n  display: inline-flex;");
+    expect(css).toContain(".thumb .thumb-count {\n  position: absolute;");
     expect(css).toContain("grid-template-columns: 1fr 1fr");
     expect(css).toContain("width: 176px");
     expect(css).toContain("width: 142px");
     expect(css).toContain("width: 60px");
     expect(css).toContain(".popover-kind {\n  white-space: nowrap;\n  flex: none;");
-    for (const helper of ["normalizeWheelDelta", "panCanvasByWheel", "canScrollInDirection", "shouldLetPrototypeScroll", "setStableLabel", "setLocalizedText", "initStableI18nWidths"]) {
+    for (const helper of ["normalizeWheelDelta", "panCanvasByWheel", "canScrollInDirection", "shouldLetPrototypeScroll", "setStableLabel", "stabilizeCompoundButton", "setLocalizedText", "initStableI18nWidths"]) {
       expect(app).toContain(`function ${helper}(`);
     }
     expect(app).toContain('initStableI18nWidths();');
