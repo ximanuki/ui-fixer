@@ -143,9 +143,8 @@ function post(path: string, body: unknown, token: string | null = server.token, 
 }
 
 /** fetch() normalizes `..`, so traversal attempts go through a raw socket request. */
-async function rawGet(path: string): Promise<number> {
-  const { port } = server;
-  return await new Promise<number>((resolve, reject) => {
+async function rawRequest(port: number, path: string): Promise<string> {
+  return await new Promise<string>((resolve, reject) => {
     let data = "";
     Bun.connect({
       hostname: "127.0.0.1",
@@ -158,8 +157,7 @@ async function rawGet(path: string): Promise<number> {
           data += chunk.toString();
         },
         close() {
-          const match = /^HTTP\/1\.1 (\d{3})/.exec(data);
-          match ? resolve(Number(match[1])) : reject(new Error(`no status in ${data.slice(0, 80)}`));
+          resolve(data);
         },
         error(_socket, error) {
           reject(error);
@@ -167,6 +165,13 @@ async function rawGet(path: string): Promise<number> {
       },
     });
   });
+}
+
+async function rawGet(path: string): Promise<number> {
+  const data = await rawRequest(server.port, path);
+  const match = /^HTTP\/1\.1 (\d{3})/.exec(data);
+  if (!match) throw new Error(`no status in ${data.slice(0, 80)}`);
+  return Number(match[1]);
 }
 
 // ---------------------------------------------------------------- tests
@@ -211,6 +216,7 @@ describe("arguments", () => {
     expect(() => parseArgs(["--html", "a.html", "./b.html"])).toThrow(UsageError);
     expect(() => parseArgs(["--url", "http://localhost", "http://localhost:3000"])).toThrow(UsageError);
     expect(() => parseArgs(["--url", "http://localhost", "--build-static", "out.html"])).toThrow(UsageError);
+    expect(() => parseArgs(["http://localhost:3000", "--build-static", "out.html"])).toThrow(UsageError);
     expect(parseArgs(["--url", "http://localhost:3000"]).out).toBe(join(process.cwd(), ".ui-fixer-session"));
   });
 
@@ -436,6 +442,7 @@ describe("server", () => {
     expect(res.headers.get("content-security-policy")).toContain("frame-src 'self' blob:");
     const html = await res.text();
     expect(html).toContain("window.__UI_FIXER__");
+    expect(html).toContain('<script id="ui-fixer-config" nonce="');
     expect(html).toContain(server.token);
     expect(html).toContain('"storageKey":"ui-fixer:session:');
     expect(html).not.toContain(out);
@@ -615,6 +622,7 @@ describe("server", () => {
   test("serves local HTML pages and contained relative assets", async () => {
     const htmlDir = join(root, "html-prototype");
     mkdirSync(join(htmlDir, "assets"), { recursive: true });
+    mkdirSync(join(htmlDir, "looks.html"));
     writeFileSync(join(htmlDir, "index.html"), '<!doctype html><link rel="stylesheet" href="assets/site.css"><button>Save</button>');
     writeFileSync(join(htmlDir, "assets", "site.css"), "button{color:green}");
     const localServer = startServer({
@@ -633,7 +641,31 @@ describe("server", () => {
       expect(css.status).toBe(200);
       expect(css.headers.get("content-type")).toContain("text/css");
       expect(await css.text()).toContain("color:green");
+      expect((await fetch(new URL("/__ui-fixer__/local/looks.html", localServer.url))).status).toBe(400);
       expect((await fetch(new URL("/__ui-fixer__/local/%2e%2e/secret.txt", localServer.url))).status).toBeGreaterThanOrEqual(400);
+    } finally {
+      localServer.stop();
+    }
+  });
+
+  test("serves an explicit HTML file outside --dir and its relative assets", async () => {
+    const externalRoot = join(root, "external-prototype");
+    mkdirSync(join(externalRoot, "assets"), { recursive: true });
+    writeFileSync(join(externalRoot, "external.html"), '<link rel="stylesheet" href="assets/external.css"><button>External</button>');
+    writeFileSync(join(externalRoot, "assets", "external.css"), "button{color:purple}");
+    const localServer = startServer({
+      ...parseArgs(["--dir", dir, "--html", join(externalRoot, "external.html"), "--out", join(root, "combined-session")]),
+      port: 0,
+    });
+    try {
+      const listing = await (await fetch(new URL("/api/screens", localServer.url))).json();
+      const screen = listing.screens.find((item: { id: string }) => item.id === "html:external.html");
+      expect(screen).toBeDefined();
+      const page = await fetch(new URL(screen.url, localServer.url));
+      expect(await page.text()).toContain("External");
+      const css = await fetch(new URL("/__ui-fixer__/local/assets/external.css", localServer.url));
+      expect(css.status).toBe(200);
+      expect(await css.text()).toContain("color:purple");
     } finally {
       localServer.stop();
     }
@@ -653,6 +685,12 @@ describe("server", () => {
           return Response.json({ method: request.method, body: await request.text() });
         }
         if (path === "/redirect") return new Response(null, { status: 302, headers: { location: "https://example.com/escape" } });
+        if (path === "/redirect-protocol-relative") {
+          return new Response(null, {
+            status: 302,
+            headers: { location: `http://127.0.0.1:${upstream.port}//evil.example/foo` },
+          });
+        }
         if (path === "/page2") return new Response("<h1>Page 2</h1>", {
           headers: {
             "content-type": "text/html",
@@ -692,6 +730,26 @@ describe("server", () => {
       const blocked = await fetch(new URL("/redirect", proxy.url), { redirect: "manual" });
       expect(blocked.status).toBe(403);
       expect(await blocked.json()).toEqual({ error: "upstream redirect outside loopback target blocked" });
+      const blockedProtocolRelative = await fetch(new URL("/redirect-protocol-relative", proxy.url), { redirect: "manual" });
+      expect(blockedProtocolRelative.status).toBe(403);
+      expect(await blockedProtocolRelative.json()).toEqual({ error: "upstream redirect outside loopback target blocked" });
+      let victimHit = false;
+      const victim = Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        fetch() {
+          victimHit = true;
+          return new Response("VICTIM_SECRET");
+        },
+      });
+      try {
+        const raw = await rawRequest(proxy.port, `//127.0.0.1:${victim.port}/ssrf-hit`);
+        const status = Number(/^HTTP\/1\.1 (\d{3})/.exec(raw)?.[1] || 0);
+        expect(status).toBeGreaterThanOrEqual(400);
+        expect(victimHit).toBe(false);
+      } finally {
+        victim.stop(true);
+      }
       const deadUpstream = startServer({
         ...parseArgs(["--url", "http://127.0.0.1:1", "--no-open"]),
         port: 0,
@@ -779,7 +837,7 @@ describe("--build-static", () => {
     const target = join(root, "prototype-static.html");
     const result = buildStatic(parseArgs(["--html", source, "--build-static", target, "--viewport", "820x1180"]));
     const html = readFileSync(target, "utf8");
-    const configMarker = "<script>window.__UI_FIXER__ = ";
+    const configMarker = '<script id="ui-fixer-config">window.__UI_FIXER__ = ';
     const configStart = html.indexOf(configMarker) + configMarker.length;
     const config = JSON.parse(html.slice(configStart, html.indexOf(";</script>", configStart)));
     expect(result.screens).toBe(1);
@@ -796,7 +854,7 @@ describe("--build-static", () => {
     const target = join(root, "static-dir.html");
     buildStatic(parseArgs(["--dir", sourceDir, "--build-static", target]));
     const html = readFileSync(target, "utf8");
-    const marker = "<script>window.__UI_FIXER__ = ";
+    const marker = '<script id="ui-fixer-config">window.__UI_FIXER__ = ';
     const start = html.indexOf(marker) + marker.length;
     const config = JSON.parse(html.slice(start, html.indexOf(";</script>", start)));
     expect(config.screens.map((screen: { kind: string }) => screen.kind)).toEqual(["image", "html"]);
@@ -834,7 +892,7 @@ describe("--build-static", () => {
       expect(JSON.parse(html.slice(valueStart, end))).toEqual(expectedConfig);
     }
 
-    expectSafeRenderedHtml(liveHtml, '<script nonce="test-nonce">window.__UI_FIXER__ = ', config);
+    expectSafeRenderedHtml(liveHtml, '<script id="ui-fixer-config" nonce="test-nonce">window.__UI_FIXER__ = ', config);
 
     const staticDir = join(root, "patterns");
     mkdirSync(staticDir);
@@ -855,13 +913,13 @@ describe("--build-static", () => {
     const staticHtml = readFileSync(target, "utf8");
     const staticConfig = JSON.parse(
       staticHtml.slice(
-        staticHtml.indexOf('<script>window.__UI_FIXER__ = ') + '<script>window.__UI_FIXER__ = '.length,
-        staticHtml.indexOf(";</script>", staticHtml.indexOf('<script>window.__UI_FIXER__ = ')),
+        staticHtml.indexOf('<script id="ui-fixer-config">window.__UI_FIXER__ = ') + '<script id="ui-fixer-config">window.__UI_FIXER__ = '.length,
+        staticHtml.indexOf(";</script>", staticHtml.indexOf('<script id="ui-fixer-config">window.__UI_FIXER__ = ')),
       ),
     );
     expect(staticConfig.title).toBe(title);
     expect(staticConfig.screens[0].elements.elements[0]).toMatchObject({ label, value });
-    expectSafeRenderedHtml(staticHtml, "<script>window.__UI_FIXER__ = ", staticConfig);
+    expectSafeRenderedHtml(staticHtml, '<script id="ui-fixer-config">window.__UI_FIXER__ = ', staticConfig);
   });
 
   test("writes a self-contained HTML file", async () => {

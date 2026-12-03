@@ -4,6 +4,8 @@
 
   var CONFIG = window.__UI_FIXER__ || { mode: "static", title: "UI Fixer", screens: [] };
   var TOKEN = CONFIG.token || null; try { delete CONFIG.token; } catch (e) {}
+  var cfgScript = document.getElementById("ui-fixer-config");
+  if (cfgScript && cfgScript.parentNode) cfgScript.parentNode.removeChild(cfgScript);
   var Format = window.UIFixerFormat;
   var STATIC = CONFIG.mode === "static";
   var IS_MAC = /Mac|iPhone|iPad|iPod/i.test(
@@ -806,7 +808,8 @@
       if (doc && !doc.__uiFixerControlsBound) {
         doc.__uiFixerControlsBound = true;
         doc.addEventListener("keydown", function (event) {
-        if (event.target && /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)) return;
+          if (event.metaKey || event.ctrlKey || event.altKey || (event.target && event.target.isContentEditable)) return;
+          if (event.target && /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)) return;
         if (event.key.toLowerCase() === "i" || event.key.toLowerCase() === "a") {
           state.liveMode = event.key.toLowerCase() === "i" ? "interact" : "annotate";
           renderTools();
@@ -847,8 +850,10 @@
     var screen = currentScreen();
     if (!screen || screen.kind !== "url") return;
     var raw = el.routeInput.value.trim();
+    if (raw.startsWith("//") || raw.startsWith("/\\")) return;
     try {
       var parsed = /^https?:\/\//i.test(raw) ? new URL(raw) : new URL(raw.charAt(0) === "/" ? raw : "/" + raw, window.location.origin);
+      if (parsed.pathname.startsWith("//") || parsed.pathname.startsWith("/\\")) return;
       el.liveFrame.src = parsed.pathname + parsed.search + parsed.hash;
     } catch (e) {
       return;
@@ -1161,18 +1166,21 @@
     var stageH = el.stage.clientHeight;
     var pw = el.popover.offsetWidth || 320;
     var ph = el.popover.offsetHeight || 220;
+    var vOff = el.viewport.offsetTop || 0;
     var tl = toView(a.rect[0], a.rect[1]);
     var br = toView(a.rect[0] + a.rect[2], a.rect[1] + a.rect[3]);
     if (a.kind === "pin") {
       tl = { x: tl.x - 12, y: tl.y - 32 };
       br = { x: br.x + 12, y: br.y };
     }
+    tl.y += vOff;
+    br.y += vOff;
     var gap = 14;
     var x = br.x + gap;
     if (x + pw > stageW - 8) x = tl.x - gap - pw;
     if (x < 8) x = clamp(br.x - pw, 8, stageW - pw - 8);
-    var y = tl.y;
-    y = clamp(y, 8, Math.max(8, stageH - ph - 8));
+    var minY = vOff + 8;
+    var y = clamp(tl.y, minY, Math.max(minY, stageH - ph - 8));
     el.popover.style.left = Math.round(x) + "px";
     el.popover.style.top = Math.round(y) + "px";
   }
@@ -1284,8 +1292,9 @@
       el.hoverTag.appendChild(node("span", "hover-label", Format.elementName(found) || found.rect[2] + " × " + found.rect[3]));
       var tl = toView(found.rect[0], found.rect[1]);
       el.hoverTag.hidden = false;
-      var top = tl.y - 28;
-      if (top < 4) top = toView(0, found.rect[1] + found.rect[3]).y + 6;
+      var vOff = el.viewport.offsetTop || 0;
+      var top = tl.y + vOff - 28;
+      if (top < vOff + 4) top = toView(0, found.rect[1] + found.rect[3]).y + vOff + 6;
       el.hoverTag.style.left = Math.round(clamp(tl.x, 4, el.stage.clientWidth - 200)) + "px";
       el.hoverTag.style.top = Math.round(top) + "px";
     } else {

@@ -191,7 +191,7 @@ export function parseArgs(argv: string[]): Options {
   }
   if (urlProvided || url !== null) url = validateLoopbackUrl(url ?? "").toString();
   if (!dir && !html && !url && !version && !help) throw new UsageError(`provide --dir, --html, or --url\n${USAGE}`);
-  if (buildStatic && urlProvided) throw new UsageError("--build-static cannot embed a live --url dev server; use --dir or --html");
+  if (buildStatic && url) throw new UsageError("--build-static cannot embed a live --url dev server; use --dir or --html");
   const resolvedDir = dir ? resolve(dir) : null;
   const resolvedHtml = html ? resolve(html) : null;
   const resolvedOut = out ? resolve(out) : resolvedDir
@@ -584,7 +584,7 @@ function escapeHtml(text: string): string {
 export function renderIndex(config: Record<string, unknown>, nonce: string | null, inline: boolean): string {
   let html = readPublic("index.html");
   const nonceAttr = nonce ? ` nonce="${nonce}"` : "";
-  const configTag = `<script${nonceAttr}>window.__UI_FIXER__ = ${scriptJson(config)};</script>`;
+  const configTag = `<script id="ui-fixer-config"${nonceAttr}>window.__UI_FIXER__ = ${scriptJson(config)};</script>`;
   html = html.replace("<!--UI_FIXER_TITLE-->", () => escapeHtml(String(config.title ?? "UI Fixer")));
   if (inline) {
     const safe = (code: string) => code.replace(/<\/script/gi, "<\\/script");
@@ -691,7 +691,13 @@ async function proxyRequest(request: Request, incoming: URL, upstream: URL, stud
     }
     headers.set(key, value);
   });
-  const target = new URL(incoming.pathname + incoming.search, upstream.origin);
+  if (incoming.pathname.startsWith("//") || incoming.pathname.startsWith("/\\")) {
+    return json({ error: "invalid proxy path" }, 400);
+  }
+  const target = new URL(upstream.origin);
+  target.pathname = incoming.pathname;
+  target.search = incoming.search;
+  if (target.origin !== upstream.origin) return json({ error: "invalid proxy target" }, 400);
   try {
     const init: RequestInit & { duplex?: "half" } = {
       method: request.method,
@@ -704,9 +710,18 @@ async function proxyRequest(request: Request, incoming: URL, upstream: URL, stud
     }
     const response = await fetch(target, init);
     const location = response.headers.get("location");
+    let redirected: URL | null = null;
     if (response.status >= 300 && response.status < 400 && location) {
-      const redirected = new URL(location, upstream.origin);
-      if (redirected.origin !== upstream.origin) {
+      try {
+        redirected = new URL(location, upstream.origin);
+      } catch {
+        return json({ error: "upstream redirect outside loopback target blocked" }, 403);
+      }
+      if (
+        redirected.origin !== upstream.origin ||
+        redirected.pathname.startsWith("//") ||
+        redirected.pathname.startsWith("/\\")
+      ) {
         return json({ error: "upstream redirect outside loopback target blocked" }, 403);
       }
     }
@@ -720,8 +735,7 @@ async function proxyRequest(request: Request, incoming: URL, upstream: URL, stud
       if (updated.trim()) responseHeaders.set("content-security-policy", updated);
       else responseHeaders.delete("content-security-policy");
     }
-    if (response.status >= 300 && response.status < 400 && location) {
-      const redirected = new URL(location, upstream.origin);
+    if (redirected) {
       responseHeaders.set("location", `${redirected.pathname}${redirected.search}${redirected.hash}`);
     }
     return new Response(request.method === "HEAD" || response.status === 204 || response.status === 304 ? null : response.body, {
@@ -743,6 +757,14 @@ export function startServer(options: Options): RunningServer {
   }
   const upstream = options.url ? validateLoopbackUrl(options.url) : null;
   const htmlBaseDir = options.dir ?? (options.html ? dirname(options.html) : null);
+  const htmlOutsideDir = Boolean(
+    options.dir &&
+      options.html &&
+      (() => {
+        const rel = relative(resolve(options.dir as string), resolve(options.html as string));
+        return rel.startsWith("..") || isAbsolute(rel);
+      })(),
+  );
   mkdirSync(options.out, { recursive: true });
   mkdirSync(join(options.out, "uploads"), { recursive: true });
   const uploads = join(options.out, "uploads");
@@ -842,10 +864,21 @@ export function startServer(options: Options): RunningServer {
           } catch {
             return json({ error: "bad path" }, 400);
           }
-          const path = containedSubpath(htmlBaseDir, relPath, true);
+          let path: string;
+          if (htmlOutsideDir && options.html && relPath === basename(options.html)) {
+            path = realpathSync(options.html);
+          } else {
+            try {
+              path = containedSubpath(htmlBaseDir, relPath, true);
+            } catch (error) {
+              if (!htmlOutsideDir || !options.html || !(error instanceof PathError) || error.status !== 404) throw error;
+              path = containedSubpath(dirname(options.html), relPath, true);
+            }
+          }
           const extension = extname(path).toLowerCase();
           const type = LOCAL_MIME[extension];
           if (!type) return json({ error: "unsupported local file type" }, 403);
+          if (!lstatSync(path).isFile()) return json({ error: "not a file" }, 400);
           const localHeaders = { ...SECURITY_HEADERS, "content-type": type };
           if (extension === ".html" || extension === ".htm") delete localHeaders["x-frame-options"];
           return new Response(request.method === "HEAD" ? null : Bun.file(path), { headers: localHeaders });

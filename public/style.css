@@ -521,7 +521,7 @@ body.dragging-file .dropzone {
 }
 
 .live-mode-button.active {
-  color: var(--ink);
+  color: var(--text);
   background: var(--line);
 }
 
@@ -549,7 +549,7 @@ body.dragging-file .dropzone {
   border-radius: 5px;
   outline: none;
   background: var(--panel);
-  color: var(--ink);
+  color: var(--text);
   font: inherit;
   font-size: 11px;
 }
@@ -573,11 +573,6 @@ body.dragging-file .dropzone {
 
 .stage.has-live .viewport {
   inset: 42px 0 0;
-}
-
-.stage.has-live .overlay {
-  top: 42px;
-  height: calc(100% - 42px);
 }
 
 .viewport {
@@ -1665,10 +1660,19 @@ body.dragging-file .dropzone {
   }
 }
 
+@media (max-width: 1024px) {
+  .stage-hint {
+    max-width: calc(100% - 24px);
+    white-space: normal;
+    line-height: 1.35;
+    text-align: center;
+  }
+}
+
 @media (max-width: 720px) {
   .live-bar {
-    min-height: 70px;
-    height: 70px;
+    min-height: 77px;
+    height: 77px;
     align-content: center;
     flex-wrap: wrap;
     gap: 4px 6px;
@@ -1676,12 +1680,7 @@ body.dragging-file .dropzone {
   }
 
   .stage.has-live .viewport {
-    inset: 70px 0 0;
-  }
-
-  .stage.has-live .overlay {
-    top: 70px;
-    height: calc(100% - 70px);
+    inset: 77px 0 0;
   }
 
   .live-control > span {

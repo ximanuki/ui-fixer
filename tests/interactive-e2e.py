@@ -166,6 +166,26 @@ def click_image_element(page):
     page.locator("#popSave").click()
 
 
+def assert_live_annotation_alignment(page, selector):
+    measurement = page.evaluate("""selector => {
+      const frame = document.querySelector('#liveFrame');
+      const target = frame.contentDocument.querySelector(selector);
+      const targetRect = target.getBoundingClientRect();
+      const frameRect = frame.getBoundingClientRect();
+      const targetLeft = frameRect.left + targetRect.left * frameRect.width / frame.clientWidth;
+      const targetTop = frameRect.top + targetRect.top * frameRect.height / frame.clientHeight;
+      const groups = document.querySelectorAll('#overlay g.ann[data-ann]');
+      const group = groups[groups.length - 1];
+      const annRect = group.querySelector('rect').getBoundingClientRect();
+      return {
+        leftDiff: Math.abs(annRect.left - targetLeft),
+        topDiff: Math.abs(annRect.top - targetTop)
+      };
+    }""", selector)
+    assert measurement["leftDiff"] <= 2, measurement
+    assert measurement["topDiff"] <= 2, measurement
+
+
 def run_e2e():
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True, executable_path=CHROME)
@@ -179,6 +199,11 @@ def run_e2e():
             page.locator("#liveFrame").wait_for(state="visible")
             assert page.locator('[data-live-mode="interact"]').get_attribute("class").find("active") >= 0
             assert page.evaluate("window.__UI_FIXER__.token") is None
+            token_scrape = page.frame_locator("#liveFrame").locator("body").evaluate("""() => ({
+              tokenType: typeof window.parent.__UI_FIXER__.token,
+              tokenInDom: /"token"\\s*:\\s*"[0-9a-f]{16,}"/.test(window.parent.document.documentElement.innerHTML)
+            })""")
+            assert token_scrape == {"tokenType": "undefined", "tokenInDom": False}, token_scrape
             page.evaluate("""() => {
               const button = document.querySelector('#liveFrame').contentDocument.querySelector('.primary-button');
               button.addEventListener('click', () => button.setAttribute('data-e2e-clicked', 'yes'));
@@ -212,6 +237,16 @@ def run_e2e():
             page.locator("#routeInput").fill("/page2")
             page.locator("#routeInput").press("Enter")
             frame.get_by_role("heading", name="Live page two").wait_for()
+            page.wait_for_function("() => document.querySelector('#routeInput').value === '/page2'")
+            for unsafe_route in ("//evil.example/foo", "/\\evil.example/foo"):
+                page.locator("#routeInput").fill(unsafe_route)
+                page.locator("#routeInput").press("Enter")
+                page.wait_for_timeout(40)
+                route_origin = page.locator("#liveFrame").evaluate("(f) => new URL(f.src).origin")
+                route_path = page.locator("#liveFrame").evaluate("(f) => new URL(f.src).pathname")
+                assert route_origin == page.evaluate("location.origin") and route_path == "/page2"
+            page.locator("#routeInput").fill("/page2")
+            page.locator("#routeInput").press("Enter")
             page.wait_for_function("() => document.querySelector('#routeInput').value === '/page2'")
             try:
                 urllib.request.urlopen(f"http://127.0.0.1:{page.locator('#liveFrame').evaluate('(f) => new URL(f.src).port')}/redirect")
@@ -252,6 +287,19 @@ def run_e2e():
             assert not errors, errors
             print("R5 PASS: file:// static HTML srcdoc, annotation and export; 0 browser errors")
             page.locator("#modalClose").click()
+            assert_live_annotation_alignment(page, ".primary-button")
+
+            alignments = [
+                (820, 1180, "820x1180", ".date-button"),
+                (390, 844, "390x844", "h1"),
+            ]
+            for width, height, preset, selector in alignments:
+                page.set_viewport_size({"width": width, "height": height})
+                page.locator("#viewportPreset").select_option(preset)
+                page.wait_for_timeout(100)
+                click_live_element(page, selector)
+                assert_live_annotation_alignment(page, selector)
+            print("R6 PASS: overlay annotations align to live target within 2px at Desktop, Tablet, and Phone")
 
             dimensions = [(1440, 900), (1180, 820), (820, 1180), (844, 390), (667, 375), (390, 844)]
             for language in ("en", "ja"):
@@ -261,10 +309,16 @@ def run_e2e():
                     page.wait_for_timeout(80)
                     sizes = page.evaluate("""() => ({
                       top: [document.querySelector('.topbar').scrollWidth, document.querySelector('.topbar').clientWidth],
-                      live: [document.querySelector('.live-bar').scrollWidth, document.querySelector('.live-bar').clientWidth]
+                      live: [
+                        document.querySelector('.live-bar').scrollWidth,
+                        document.querySelector('.live-bar').clientWidth,
+                        document.querySelector('.live-bar').scrollHeight,
+                        document.querySelector('.live-bar').clientHeight
+                      ]
                     })""")
                     assert sizes["top"][0] <= sizes["top"][1], (language, width, height, sizes)
                     assert sizes["live"][0] <= sizes["live"][1], (language, width, height, sizes)
+                    assert sizes["live"][2] <= sizes["live"][3], (language, width, height, sizes)
             print("R6 PASS: responsive topbar/live-bar EN+JA at six viewport sizes")
             page.close()
 
