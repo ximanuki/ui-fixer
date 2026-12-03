@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title><!--UI_FIXER_TITLE--></title>
+    <link rel="stylesheet" href="style.css" />
+    <!--UI_FIXER_CONFIG-->
+  </head>
+  <body>
+    <div class="app" id="app">
+      <header class="topbar">
+        <div class="brand">
+          <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="3.5" y="3.5" width="17" height="17" rx="3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="3 2.2" />
+            <circle cx="15.5" cy="8.5" r="2.6" fill="currentColor" />
+          </svg>
+          <span class="brand-title" id="title">UI Fixer</span>
+          <span class="mode-badge" id="modeBadge"></span>
+        </div>
+        <div class="toolbar" role="toolbar" aria-label="Tools" data-i18n-aria-label="tools">
+          <button class="tool" data-tool="smart" data-i18n-title="toolSmartTitle">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3.5l13 7.2-5.6 1.6-2.4 5.4z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" /></svg>
+            <span data-i18n="toolSmart">Smart</span><kbd>V</kbd>
+          </button>
+          <button class="tool" data-tool="pin" data-i18n-title="toolPinTitle">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6-5.6-6-10.5a6 6 0 1112 0C18 15.4 12 21 12 21z" fill="none" stroke="currentColor" stroke-width="1.6" /><circle cx="12" cy="10.5" r="2.2" fill="currentColor" /></svg>
+            <span data-i18n="toolPin">Element &amp; Pin</span><kbd>P</kbd>
+          </button>
+          <button class="tool" data-tool="rect" data-i18n-title="toolRectTitle">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="6" width="17" height="12" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6" /></svg>
+            <span data-i18n="toolRect">Rectangle</span><kbd>R</kbd>
+          </button>
+          <button class="tool" data-tool="square" data-i18n-title="toolSquareTitle">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6" /><path d="M8.5 15.5l7-7" stroke="currentColor" stroke-width="1.2" /></svg>
+            <span data-i18n="toolSquare">Square 1:1</span><kbd>S</kbd>
+          </button>
+        </div>
+        <div class="toolbar compact" aria-label="History" data-i18n-aria-label="history">
+          <button class="icon-btn" id="undoBtn" data-i18n-title="undoTitle">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7L4.5 11.5 9 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /><path d="M5 11.5h9a5 5 0 010 10h-2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" /></svg>
+          </button>
+          <button class="icon-btn" id="redoBtn" data-i18n-title="redoTitle">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 7l4.5 4.5L15 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /><path d="M19 11.5h-9a5 5 0 000 10h2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" /></svg>
+          </button>
+        </div>
+        <div class="toolbar compact zoom" aria-label="Zoom" data-i18n-aria-label="zoom">
+          <button class="icon-btn" id="zoomOut" data-i18n-title="zoomOutTitle">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg>
+          </button>
+          <span class="zoom-label" id="zoomLabel">100%</span>
+          <button class="icon-btn" id="zoomIn" data-i18n-title="zoomInTitle">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12M12 6v12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg>
+          </button>
+          <button class="text-btn" id="zoomFit" title="Fit (0)" data-i18n-title="zoomFitTitle" data-i18n="fit">Fit</button>
+          <button class="text-btn" id="zoom100" title="Actual size (1)" data-i18n-title="zoom100Title">100%</button>
+        </div>
+        <div class="lang-toggle" role="group" aria-label="Language" data-i18n-aria-label="language">
+          <button type="button" class="lang-option active" data-lang="en" aria-pressed="true">EN</button>
+          <button type="button" class="lang-option" data-lang="ja" aria-pressed="false">JA</button>
+        </div>
+      </header>
+
+      <aside class="filmstrip" aria-label="Screens" data-i18n-aria-label="screens">
+        <div class="pane-head">
+          <span data-i18n="screens">Screens</span>
+          <span class="count" id="screenCount">0</span>
+        </div>
+        <div class="thumbs" id="thumbs"></div>
+        <label class="dropzone" id="dropzone" title="Drop images, paste with Cmd+V, or click to choose" data-i18n-title="dropzoneTitle">
+          <input type="file" id="fileInput" accept="image/png,image/jpeg,image/webp" multiple hidden />
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7.5 8.5L12 4l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /><path d="M4.5 14.5v3a2 2 0 002 2h11a2 2 0 002-2v-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg>
+          <span><span data-i18n="dropImages">Drop images</span><br /><kbd>⌘V</kbd> <span data-i18n="pasteToAdd">to paste</span></span>
+        </label>
+      </aside>
+
+      <main class="stage" id="stage">
+        <div class="viewport" id="viewport">
+          <div class="world" id="world"><img id="shot" alt="" draggable="false" /></div>
+          <svg class="overlay" id="overlay" aria-hidden="true"></svg>
+        </div>
+        <div class="hover-tag" id="hoverTag" hidden></div>
+        <div class="dims" id="dims" hidden></div>
+        <div class="stage-hint" id="hint"></div>
+        <div class="empty" id="empty" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.4" /><circle cx="9" cy="10" r="1.6" fill="currentColor" /><path d="M5 17l4.5-4 3 2.5 3.5-3.5 3 3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" /></svg>
+          <p><span data-i18n="emptyTitle">No images loaded.</span><br /><span data-i18n="emptyHint">Drop images into the left panel or paste with</span> <kbd>⌘V</kbd>.</p>
+        </div>
+
+        <form class="popover" id="popover" hidden>
+          <div class="popover-head">
+            <span class="badge" id="popBadge">#1</span>
+            <span class="popover-kind" id="popKind">Element</span>
+            <span class="popover-meta" id="popMeta"></span>
+          </div>
+          <div class="tags" id="popTags"></div>
+          <textarea id="popText" rows="4" placeholder="Describe the UI change you want..." data-i18n-placeholder="commentPlaceholder"></textarea>
+          <div class="popover-actions">
+            <button type="button" class="text-btn danger" id="popDelete">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" /></svg>
+              <span data-i18n="delete">Delete</span>
+            </button>
+            <span class="spacer"></span>
+            <button type="button" class="text-btn" id="popCancel"><span data-i18n="cancel">Cancel</span> <kbd>Esc</kbd></button>
+            <button type="submit" class="primary-btn" id="popSave"><span data-i18n="save">Save</span> <kbd>⌘↵</kbd></button>
+          </div>
+        </form>
+      </main>
+
+      <aside class="panel" aria-label="Annotations" data-i18n-aria-label="annotations">
+        <div class="pane-head">
+          <div class="seg" role="tablist">
+            <button data-filter="screen" role="tab" data-i18n="thisScreen">This screen</button>
+            <button data-filter="all" role="tab" data-i18n="allScreens">All screens</button>
+          </div>
+          <span class="count" id="annCount">0</span>
+        </div>
+        <div class="cards" id="cards"></div>
+        <div class="panel-foot">
+          <button class="cta" id="exportBtn">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="11" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.7" /><path d="M5 15V6a2 2 0 012-2h8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" /></svg>
+            <span data-i18n="exportInstructions">Export &amp; Copy Fix Prompt</span>
+          </button>
+          <div class="foot-note" id="status"></div>
+        </div>
+      </aside>
+    </div>
+
+    <div class="modal" id="modal" hidden>
+      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+        <div class="modal-head">
+          <h2 id="modalTitle" data-i18n="fixInstructions">Fix Instructions</h2>
+          <span class="modal-sub" id="modalSub"></span>
+          <span class="spacer"></span>
+          <button class="icon-btn" id="modalClose" title="Close (Esc)" data-i18n-title="closeTitle">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" /></svg>
+          </button>
+        </div>
+        <textarea id="modalText" spellcheck="false"></textarea>
+        <ul class="file-list" id="modalFiles"></ul>
+        <div class="modal-actions" id="modalActions">
+          <button class="primary-btn" id="modalCopy" data-i18n="copyClipboard">Copy to clipboard</button>
+        </div>
+      </div>
+    </div>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+    <script src="format.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

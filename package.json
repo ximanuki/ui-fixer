@@ -1,0 +1,23 @@
+{
+  "name": "ui-fixer",
+  "version": "0.1.0",
+  "license": "MIT",
+  "description": "Zero-dependency local screenshot annotation studio that exports structured UI fix instructions for AI coding agents.",
+  "bin": {
+    "ui-fixer": "./src/cli.ts"
+  },
+  "dependencies": {},
+  "files": [
+    "src",
+    "public",
+    "adapters",
+    "README.md",
+    "README.ja.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "start": "bun run src/cli.ts",
+    "test": "bun test",
+    "check": "node --check public/app.js && node --check public/format.js && node --check adapters/playwright-elements.mjs && bun test"
+  }
+}
