@@ -223,6 +223,22 @@ def assert_motion_control_flow(page):
         document.querySelector('.viewport').classList.contains('live-interact') &&
         doc.getAnimations().some(animation => animation.playState === 'running' && animation.playbackRate === 0.25);
     }""")
+    live_frame = page.frame_locator("#liveFrame")
+    live_frame.locator('[data-testid="new-deployment"]').click()
+    page.wait_for_timeout(80)
+    page.keyboard.press("f")
+    page.wait_for_function("""() => {
+      const button = document.querySelector('#motionFreeze');
+      const doc = document.querySelector('#liveFrame').contentDocument;
+      return button.getAttribute('aria-pressed') === 'true' &&
+        document.querySelector('.viewport').classList.contains('live-annotate') &&
+        doc.getAnimations().some(animation => animation.animationName === 'modalSpring' && animation.playState === 'paused');
+    }""")
+    assert live_frame.locator('[data-testid="project-name"]').input_value() == "frontend-web"
+    page.locator("#motionFreeze").click()
+    page.wait_for_function("""() => document.querySelector('#motionFreeze').getAttribute('aria-pressed') === 'false'""")
+    live_frame.locator('[data-testid="close-modal"]').click()
+    live_frame.locator('[data-testid="modal-backdrop"]').wait_for(state="hidden")
 
 
 def create_motion_annotation(page):
@@ -245,6 +261,8 @@ def create_motion_annotation(page):
     assert page.locator(".card-motion").count() == 1
     card_motion = page.locator(".card-motion").inner_text()
     assert "cardRise" in card_motion and "1400ms" in card_motion and "speed=0.25x" in card_motion and "frozen" in card_motion, card_motion
+    assert "cubic-bezier(0.22, 1, 0.36, 1)" in card_motion, card_motion
+    assert "linear" not in card_motion, card_motion
 
 
 def run_motion_review_e2e(browser):
@@ -263,6 +281,7 @@ def run_motion_review_e2e(browser):
         english = export_markdown(page)
         assert "- Motion:" in english
         assert "Motion / Timing" in english
+        assert "cubic-bezier(0.22, 1, 0.36, 1)" in english
         page.locator("#modalClose").click()
         page.locator('[data-lang="ja"]').click()
         japanese = export_markdown(page)

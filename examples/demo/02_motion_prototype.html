@@ -224,7 +224,7 @@
     </section>
   </main>
   <div class="backdrop" id="modal-backdrop" hidden data-testid="modal-backdrop">
-    <section class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" data-testid="deployment-modal">
+    <section class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" tabindex="-1" data-testid="deployment-modal">
       <div class="modal-head"><div><h2 id="modal-title">Create deployment</h2><p>Ship a new version to your workspace.</p></div><button class="close" type="button" aria-label="Close dialog" data-testid="close-modal"><svg viewBox="0 0 20 20" fill="none"><path d="m5 5 10 10M15 5 5 15" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button></div>
       <label class="field">Project name<input value="frontend-web" aria-label="Project name" data-testid="project-name"></label>
       <label class="field">Target environment<select aria-label="Target environment" data-testid="target-environment"><option>Production</option><option>Preview</option><option>Staging</option></select></label>
@@ -266,7 +266,7 @@
       function openModal() {
         backdrop.hidden = false;
         requestAnimationFrame(function () { backdrop.classList.add("open"); });
-        document.querySelector("[data-testid=project-name]").focus();
+        document.querySelector("[data-testid=deployment-modal]").focus();
       }
       function closeModal() {
         backdrop.classList.remove("open");

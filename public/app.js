@@ -522,10 +522,17 @@
       try {
         var timing = anim.effect && anim.effect.getTiming ? anim.effect.getTiming() : {};
         var duration = Number(timing.duration);
+        var easing = timing.easing;
+        if (anim.animationName && (!easing || easing === "linear") && anim.effect && anim.effect.getKeyframes) {
+          var keyframes = anim.effect.getKeyframes();
+          if (keyframes && keyframes.length > 0 && keyframes[0].easing) {
+            easing = keyframes[0].easing;
+          }
+        }
         var name = anim.animationName || anim.transitionProperty || "animation";
         var part = name;
         if (Number.isFinite(duration)) part += " " + Math.round(duration) + "ms";
-        if (timing.easing) part += " " + timing.easing;
+        if (easing) part += " " + easing;
         if (anim.playState) part += " " + anim.playState;
         var currentTime = typeof anim.currentTime === "number" ? anim.currentTime : NaN;
         if (Number.isFinite(duration) && duration > 0 && Number.isFinite(currentTime)) {
