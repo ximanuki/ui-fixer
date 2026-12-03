@@ -5,6 +5,17 @@
   var CONFIG = window.__UI_FIXER__ || { mode: "static", title: "UI Fixer", screens: [] };
   var Format = window.UIFixerFormat;
   var STATIC = CONFIG.mode === "static";
+  var IS_MAC = /Mac|iPhone|iPad|iPod/i.test(
+    (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || navigator.userAgent || ""
+  );
+  var MOD_EN = IS_MAC ? "Cmd" : "Ctrl";
+  var MOD_JA = IS_MAC ? "⌘" : "Ctrl+";
+  var REDO_EN = IS_MAC ? "Cmd+Shift+Z" : "Ctrl+Shift+Z";
+  var REDO_JA = IS_MAC ? "⌘⇧Z" : "Ctrl+Shift+Z";
+  var KBD_PASTE = IS_MAC ? "⌘V" : "Ctrl+V";
+  var KBD_SAVE = IS_MAC ? "⌘↵" : "Ctrl+↵";
+  var ZOOM_SCROLL_EN = MOD_EN + "+scroll";
+  var ZOOM_SCROLL_JA = IS_MAC ? "⌘+スクロール" : "Ctrl+スクロール";
   var DRAG_THRESHOLD = 6;
   var SVG_NS = "http://www.w3.org/2000/svg";
   var COLORS = { element: "#A4DAC6", pin: "#F87171", rect: "#F87171", square: "#FCD34D" };
@@ -15,11 +26,11 @@
       annotations: "Annotations", toolSmart: "Smart", toolPin: "Element & Pin", toolRect: "Rectangle",
       toolSquare: "Square 1:1", toolSmartTitle: "Smart (V): click to snap to an element or place a pin; drag to mark a rectangle; Shift locks a square",
       toolPinTitle: "Element & Pin (P)", toolRectTitle: "Rectangle (R)", toolSquareTitle: "Square 1:1 (S)",
-      undoTitle: "Undo (Cmd+Z)", redoTitle: "Redo (Cmd+Shift+Z)", zoomOutTitle: "Zoom out (-)",
+      undoTitle: "Undo (" + MOD_EN + "+Z)", redoTitle: "Redo (" + REDO_EN + ")", zoomOutTitle: "Zoom out (-)",
       zoomInTitle: "Zoom in (+)", zoomFitTitle: "Fit (0)", zoom100Title: "Actual size (1)",
       fit: "Fit", dropImages: "Drop images", pasteToAdd: "to paste",
-      dropzoneTitle: "Drop images, paste with Cmd+V, or click to choose", emptyTitle: "No images loaded.",
-      emptyHint: "Drop images into the left panel or paste with", toolHintSmart: "Click to snap to an element or place a pin; drag to mark a rectangle (Shift locks square) · 2-finger swipe / Space+drag to pan · pinch / Cmd+scroll to zoom",
+      dropzoneTitle: "Drop images, paste with " + MOD_EN + "+V, or click to choose", emptyTitle: "No images loaded.",
+      emptyHint: "Drop images into the left panel or paste with", toolHintSmart: "Click to snap to an element or place a pin; drag to mark a rectangle (Shift locks square) · 2-finger swipe / Space+drag to pan · pinch / " + ZOOM_SCROLL_EN + " to zoom",
       toolHintPin: "Click to snap an annotation to an element, or place a pin if no element is found",
       toolHintRect: "Drag to mark a rectangle; hold Shift to lock a square",
       toolHintSquare: "Drag to mark a 1:1 square",
@@ -38,22 +49,22 @@
       savedTo: "Saved to: ", savedInBrowser: "Saved in this browser. Use the buttons below to download the files.",
       exportFailed: "Could not export: ", saved: "Saved", browserSaved: "Saved in this browser",
       bakedPng: "Annotated PNG", cropPng: "Crop PNG", copied: "Copied",
-      copyFailedShort: "Could not copy. Select the text and press Cmd+C to copy",
+      copyFailedShort: "Could not copy. Select the text and press " + MOD_EN + "+C to copy",
       browserDraft: "Browser draft", savedSession: "Saved session", modeServer: "Server",
       modeStatic: "Static", restoredFrom: "Restored ", restoredCount: " annotation(s) from ",
       loadFailed: "Could not load screens: ", uploadInvalid: "Could not add file: ",
-      hintPan: "2-finger swipe / Space+drag to pan", hintZoom: "pinch / Cmd+scroll to zoom",
+      hintPan: "2-finger swipe / Space+drag to pan", hintZoom: "pinch / " + ZOOM_SCROLL_EN + " to zoom",
     },
     ja: {
       tools: "ツール", history: "履歴", zoom: "ズーム", language: "言語", screens: "画面",
       annotations: "注釈一覧", toolSmart: "スマート", toolPin: "要素・ピン", toolRect: "矩形枠",
       toolSquare: "正方形 1:1", toolSmartTitle: "スマート (V)：クリックで要素に吸着またはピン、ドラッグで矩形、Shift で正方形",
       toolPinTitle: "要素・ピン (P)", toolRectTitle: "矩形枠 (R)", toolSquareTitle: "正方形 1:1 (S)",
-      undoTitle: "元に戻す (⌘Z)", redoTitle: "やり直す (⌘⇧Z)", zoomOutTitle: "縮小 (-)",
+      undoTitle: "元に戻す (" + MOD_JA + "Z)", redoTitle: "やり直す (" + REDO_JA + ")", zoomOutTitle: "縮小 (-)",
       zoomInTitle: "拡大 (+)", zoomFitTitle: "画面に合わせる (0)", zoom100Title: "等倍 (1)",
       fit: "フィット", dropImages: "画像をドロップ", pasteToAdd: "で貼り付け",
-      dropzoneTitle: "画像をドロップ、⌘V で貼り付け、またはクリックで選択", emptyTitle: "画像がありません。",
-      emptyHint: "左の枠へドロップするか", toolHintSmart: "クリックで要素に吸着またはピンを配置／ドラッグで矩形（Shift で正方形）／2本指スワイプ・Space+ドラッグでパン／ピンチ・⌘+スクロールでズーム",
+      dropzoneTitle: "画像をドロップ、" + KBD_PASTE + " で貼り付け、またはクリックで選択", emptyTitle: "画像がありません。",
+      emptyHint: "左の枠へドロップするか", toolHintSmart: "クリックで要素に吸着またはピンを配置／ドラッグで矩形（Shift で正方形）／2本指スワイプ・Space+ドラッグでパン／ピンチ・" + ZOOM_SCROLL_JA + "でズーム",
       toolHintPin: "クリックで要素に吸着した注釈を追加。要素がなければピンを配置",
       toolHintRect: "ドラッグで矩形を指定（Shift で正方形）",
       toolHintSquare: "ドラッグで 1:1 の正方形を指定",
@@ -72,11 +83,11 @@
       savedTo: "保存先: ", savedInBrowser: "ブラウザに自動保存しました。ファイルは下のボタンから保存できます。",
       exportFailed: "書き出せませんでした: ", saved: "保存しました", browserSaved: "ブラウザに保存しました",
       bakedPng: "焼き込み PNG", cropPng: "クロップ PNG", copied: "コピーしました",
-      copyFailedShort: "コピーできませんでした。選択して ⌘C でコピーしてください",
+      copyFailedShort: "コピーできませんでした。選択して " + MOD_JA + "C でコピーしてください",
       browserDraft: "ブラウザの下書き", savedSession: "保存済みセッション", modeServer: "ローカル",
       modeStatic: "静的HTML", restoredFrom: "から ", restoredCount: " 件の注釈を復元しました",
       loadFailed: "画面を読み込めませんでした: ", uploadInvalid: "追加できませんでした: ",
-      hintPan: "2本指スワイプ・Space+ドラッグでパン", hintZoom: "ピンチ・⌘+スクロールでズーム",
+      hintPan: "2本指スワイプ・Space+ドラッグでパン", hintZoom: "ピンチ・" + ZOOM_SCROLL_JA + "でズーム",
     },
   };
   var TAG_TRANSLATIONS = {
@@ -322,6 +333,10 @@
     });
     document.querySelectorAll("[data-i18n-placeholder]").forEach(function (element) {
       element.setAttribute("placeholder", t(element.getAttribute("data-i18n-placeholder")));
+    });
+    document.querySelectorAll("[data-kbd]").forEach(function (element) {
+      var kind = element.getAttribute("data-kbd");
+      element.textContent = kind === "paste" ? KBD_PASTE : kind === "save" ? KBD_SAVE : element.textContent;
     });
     el.modeBadge.textContent = STATIC ? t("modeStatic") : t("modeServer");
     if (el.langToggle) {

@@ -19,7 +19,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { basename, dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 
 export const VERSION = "0.1.0";
 const PUBLIC_DIR = join(import.meta.dir, "..", "public");
@@ -160,6 +160,7 @@ export function assertSafeName(name: string): string {
     name.length > 255 ||
     name.includes("/") ||
     name.includes("\\") ||
+    name.includes(":") ||
     name.includes("\0") ||
     name === "." ||
     name === ".." ||
@@ -189,7 +190,10 @@ export function containedPath(base: string, name: string, mustExist: boolean): s
   }
   // Symlinks are followed, and must land inside the base.
   const real = realpathSync(candidate);
-  if (!real.startsWith(realBase + sep)) throw new PathError("path escapes its directory", 403);
+  const rel = relative(realBase, real);
+  if (!rel || rel.startsWith("..") || isAbsolute(rel)) {
+    throw new PathError("path escapes its directory", 403);
+  }
   return real;
 }
 
@@ -691,6 +695,19 @@ export function startServer(options: Options): RunningServer {
 // ---------------------------------------------------------------------------
 // CLI
 
+export function openBrowserCommand(platform: NodeJS.Platform, url: string): string[] | null {
+  switch (platform) {
+    case "darwin":
+      return ["open", url];
+    case "linux":
+      return ["xdg-open", url];
+    case "win32":
+      return ["cmd", "/c", "start", "", url];
+    default:
+      return null;
+  }
+}
+
 async function main(): Promise<number> {
   let options: Options;
   try {
@@ -720,15 +737,12 @@ async function main(): Promise<number> {
   console.log(`ui-fixer: ${running.url}  (dir=${options.dir}  out=${options.out})`);
   const shouldOpen = options.open ?? Boolean(process.stdout.isTTY);
   if (shouldOpen) {
-    const command =
-      process.platform === "darwin"
-        ? ["open", running.url]
-        : process.platform === "linux"
-          ? ["xdg-open", running.url]
-          : process.platform === "win32"
-            ? ["cmd", "/c", "start", "", running.url]
-            : null;
-    if (command) Bun.spawn(command, { stdout: "ignore", stderr: "ignore" });
+    const command = openBrowserCommand(process.platform, running.url);
+    if (command) {
+      try {
+        Bun.spawn(command, { stdout: "ignore", stderr: "ignore" });
+      } catch {}
+    }
   }
   await new Promise<void>((done) => {
     const stop = () => {

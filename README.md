@@ -24,9 +24,11 @@ bun run src/cli.ts --dir ./screenshots --lang en
 bun run src/cli.ts ./screenshots --lang ja
 ```
 
-UI Fixer serves only on `127.0.0.1` and opens a browser when run in an interactive
-terminal. Add `--no-open` to disable that behavior. Use `--out ./report` to choose where
-session data and exports are saved.
+UI Fixer runs on **macOS, Windows, and Linux** via [Bun](https://bun.sh/), with automatic
+modifier labels (`Cmd` on macOS, `Ctrl` on Windows and Linux), and works with both
+trackpads and standard mice. It serves only on `127.0.0.1` and opens a browser when run
+in an interactive terminal. Add `--no-open` to disable that behavior. Use `--out ./report`
+to choose where session data and exports are saved.
 
 Create a portable, self-contained studio file with:
 
@@ -53,8 +55,8 @@ downloaded.
 
 | Action | Shortcut |
 | --- | --- |
-| Pan with a trackpad | Two-finger swipe |
-| Zoom with a trackpad | Pinch or Cmd+scroll |
+| Pan with a trackpad / mouse wheel | Two-finger swipe or scroll (`Shift+scroll` for horizontal) |
+| Zoom | Pinch, `Cmd+scroll` (macOS), or `Ctrl+scroll` (Windows / Linux) |
 | Smart selection | `V` |
 | Element and pin tool | `P` |
 | Rectangle tool | `R` |

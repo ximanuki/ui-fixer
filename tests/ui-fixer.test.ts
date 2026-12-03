@@ -1,12 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { deflateSync } from "node:zlib";
 import {
   assertSafeName,
   containedPath,
   imageSize,
+  openBrowserCommand,
   parseArgs,
   PathError,
   renderIndex,
@@ -72,6 +73,20 @@ let dir: string;
 let out: string;
 let outside: string;
 let server: RunningServer;
+let linkCreated = false;
+
+function trySymlinkFile(target: string, link: string): boolean {
+  try {
+    symlinkSync(target, link, "file");
+    return true;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (process.platform === "win32" && (code === "EPERM" || code === "EACCES")) {
+      return false;
+    }
+    throw error;
+  }
+}
 
 beforeAll(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), "ui-fixer-test-")));
@@ -98,7 +113,7 @@ beforeAll(() => {
   writeFileSync(join(dir, "02_plain.png"), makePng(64, 48));
   writeFileSync(join(dir, "notes.txt"), "not an image");
   writeFileSync(join(outside, "secret.png"), makePng(10, 10));
-  symlinkSync(join(outside, "secret.png"), join(dir, "03_link.png"));
+  linkCreated = trySymlinkFile(join(outside, "secret.png"), join(dir, "03_link.png"));
   // A previous session, to check that reloads restore it.
   mkdirSync(out, { recursive: true });
   writeFileSync(
@@ -155,8 +170,8 @@ async function rawGet(path: string): Promise<number> {
 describe("arguments", () => {
   test("defaults", () => {
     const options = parseArgs(["--dir", "/tmp/shots"]);
-    expect(options.dir).toBe("/tmp/shots");
-    expect(options.out).toBe("/tmp/shots/.ui-fixer-session");
+    expect(options.dir).toBe(resolve("/tmp/shots"));
+    expect(options.out).toBe(join(resolve("/tmp/shots"), ".ui-fixer-session"));
     expect(options.title).toBe("UI Fixer");
     expect(options.port).toBe(0);
     expect(options.open).toBeNull();
@@ -167,11 +182,11 @@ describe("arguments", () => {
 
   test("all flags", () => {
     const options = parseArgs(["--dir", "a", "--out", "/tmp/o", "--title", "Fixer", "--port", "4100", "--no-open", "--build-static", "/tmp/x.html"]);
-    expect(options.out).toBe("/tmp/o");
+    expect(options.out).toBe(resolve("/tmp/o"));
     expect(options.title).toBe("Fixer");
     expect(options.port).toBe(4100);
     expect(options.open).toBe(false);
-    expect(options.buildStatic).toBe("/tmp/x.html");
+    expect(options.buildStatic).toBe(resolve("/tmp/x.html"));
     expect(parseArgs(["./shots"]).dir).toBe(join(process.cwd(), "shots"));
     expect(parseArgs(["--dir", "a", "--lang", "ja"]).lang).toBe("ja");
     expect(parseArgs(["--lang", "en", "a"]).langExplicit).toBe(true);
@@ -227,21 +242,32 @@ describe("bilingual formatter", () => {
   });
 });
 
+describe("cross-platform", () => {
+  test("selects the OS browser launcher command", () => {
+    const url = "http://127.0.0.1:4100/";
+    expect(openBrowserCommand("darwin", url)).toEqual(["open", url]);
+    expect(openBrowserCommand("linux", url)).toEqual(["xdg-open", url]);
+    expect(openBrowserCommand("win32", url)).toEqual(["cmd", "/c", "start", "", url]);
+    expect(openBrowserCommand("freebsd" as NodeJS.Platform, url)).toBeNull();
+  });
+});
+
 describe("path containment", () => {
   test("rejects traversal and absolute names", () => {
-    for (const name of ["..", "../x.png", "a/b.png", "a\\b.png", "/etc/passwd", ".hidden.png", "x\0.png", ""]) {
+    for (const name of ["..", "../x.png", "a/b.png", "a\\b.png", "C:foo.png", "foo.png:stream", "/etc/passwd", ".hidden.png", "x\0.png", ""]) {
       expect(() => assertSafeName(name)).toThrow();
     }
     expect(assertSafeName("01_main.png")).toBe("01_main.png");
   });
 
   test("rejects symlinks that leave the directory", () => {
-    expect(() => containedPath(dir, "03_link.png", true)).toThrow("escapes");
+    if (linkCreated) expect(() => containedPath(dir, "03_link.png", true)).toThrow("escapes");
     expect(containedPath(dir, "01_main.png", true)).toEndWith("01_main.png");
   });
 
   test("rejects dangling symlinks when resolving a write path", () => {
-    symlinkSync(join(outside, "missing.png"), join(out, "dangling.json"));
+    const targetLink = join(out, "dangling.json");
+    if (!trySymlinkFile(join(outside, "missing.png"), targetLink)) return;
     try {
       let thrown: unknown;
       try {
@@ -252,7 +278,7 @@ describe("path containment", () => {
       expect(thrown).toBeInstanceOf(PathError);
       expect((thrown as PathError).status).toBe(403);
     } finally {
-      rmSync(join(out, "dangling.json"));
+      rmSync(targetLink);
     }
   });
 });
@@ -323,7 +349,7 @@ describe("server", () => {
     expect((await fetch(new URL("/api/image/etc/01_main.png", server.url))).status).toBe(400);
     expect((await fetch(new URL("/api/image/dir/notes.txt", server.url))).status).toBe(400);
     expect((await fetch(new URL("/api/image/dir/missing.png", server.url))).status).toBe(404);
-    expect((await fetch(new URL("/api/image/dir/03_link.png", server.url))).status).toBe(403);
+    if (linkCreated) expect((await fetch(new URL("/api/image/dir/03_link.png", server.url))).status).toBe(403);
     expect((await fetch(new URL("/api/image/dir/..%2Foutside%2Fsecret.png", server.url))).status).toBe(400);
     expect((await fetch(new URL("/api/image/dir/%2Fetc%2Fhosts.png", server.url))).status).toBe(400);
     expect((await fetch(new URL("/api/image/dir/..%2F..%2Fsession%2Ffeedback.json", server.url))).status).toBe(400);
@@ -556,7 +582,7 @@ describe("--build-static", () => {
     );
     const target = join(root, "patterns.html");
     const proc = Bun.spawn(
-      ["bun", "run", SCRIPT, "--dir", staticDir, "--title", title, "--build-static", target],
+      [process.execPath, "run", SCRIPT, "--dir", staticDir, "--title", title, "--build-static", target],
       { stdout: "pipe", stderr: "pipe" },
     );
     expect(await proc.exited).toBe(0);
@@ -574,7 +600,7 @@ describe("--build-static", () => {
 
   test("writes a self-contained HTML file", async () => {
     const target = join(root, "static", "fixer.html");
-    const proc = Bun.spawn(["bun", "run", SCRIPT, "--dir", dir, "--title", "Static <Fixer>", "--build-static", target], {
+    const proc = Bun.spawn([process.execPath, "run", SCRIPT, "--dir", dir, "--title", "Static <Fixer>", "--build-static", target], {
       stdout: "pipe",
       stderr: "pipe",
     });
@@ -591,13 +617,13 @@ describe("--build-static", () => {
     expect(html).toContain("UIFixerFormat");
     expect(html).toContain("--accent");
     // The symlinked file outside --dir is not embedded.
-    expect(html).not.toContain(makePng(10, 10).toString("base64"));
+    if (linkCreated) expect(html).not.toContain(makePng(10, 10).toString("base64"));
     // Config JSON cannot close the script element.
     expect(html).not.toContain("Static <Fixer>");
   });
 
   test("exits non-zero without --dir", async () => {
-    const proc = Bun.spawn(["bun", "run", SCRIPT, "--build-static", join(root, "x.html")], { stdout: "pipe", stderr: "pipe" });
+    const proc = Bun.spawn([process.execPath, "run", SCRIPT, "--build-static", join(root, "x.html")], { stdout: "pipe", stderr: "pipe" });
     expect(await proc.exited).toBe(2);
   });
 });
@@ -605,7 +631,7 @@ describe("--build-static", () => {
 describe("version flags", () => {
   test("prints the package version and exits successfully", async () => {
     for (const flag of ["--version", "-v"]) {
-      const proc = Bun.spawn(["bun", "run", SCRIPT, flag], { stdout: "pipe", stderr: "pipe" });
+      const proc = Bun.spawn([process.execPath, "run", SCRIPT, flag], { stdout: "pipe", stderr: "pipe" });
       const output = await new Response(proc.stdout).text();
       expect(await proc.exited).toBe(0);
       expect(output.trim()).toBe("ui-fixer 0.1.0");

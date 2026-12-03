@@ -24,8 +24,11 @@ bun run src/cli.ts --dir ./screenshots --lang en
 bun run src/cli.ts ./screenshots --lang ja
 ```
 
-サーバーは `127.0.0.1` だけで待ち受けます。対話型ターミナルではブラウザーを開きます。
-自動で開かない場合は `--no-open`、保存先を変える場合は `--out ./report` を指定します。
+macOS / Windows / Linux に対応しており（[Bun](https://bun.sh/) 上で動作し、macOS では `⌘`、
+Windows / Linux では `Ctrl` 表記へ自動切替）、トラックパッドでも通常のマウスでも操作
+できます。サーバーは `127.0.0.1` だけで待ち受けます。対話型ターミナルではブラウザーを
+開きます。自動で開かない場合は `--no-open`、保存先を変える場合は `--out ./report` を
+指定します。
 
 サーバーなしで使える HTML を作るには:
 
@@ -49,8 +52,8 @@ bun run src/cli.ts --dir ./screenshots --build-static report.html
 
 | 操作 | ショートカット |
 | --- | --- |
-| トラックパッドでパン | 2本指スワイプ |
-| トラックパッドでズーム | ピンチ、または Cmd+スクロール |
+| トラックパッド／ホイールでパン | 2本指スワイプまたはスクロール（`Shift+スクロール` で横移動） |
+| ズーム | ピンチ、`⌘+スクロール`（macOS）、または `Ctrl+スクロール`（Windows / Linux） |
 | スマート選択 | `V` |
 | 要素・ピンツール | `P` |
 | 矩形ツール | `R` |
