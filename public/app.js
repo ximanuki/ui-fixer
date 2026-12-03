@@ -23,9 +23,10 @@
   var STRINGS = {
     en: {
       tools: "Tools", history: "History", zoom: "Zoom", language: "Language", screens: "Screens",
-      annotations: "Annotations", toolSmart: "Smart", toolPin: "Element & Pin", toolRect: "Rectangle",
+      notes: "Notes", close: "Close", annotations: "Annotations", toolSmart: "Smart", toolPin: "Element & Pin", toolRect: "Rectangle",
       toolSquare: "Square 1:1", toolSmartTitle: "Smart (V): click to snap to an element or place a pin; drag to mark a rectangle; Shift locks a square",
       toolPinTitle: "Element & Pin (P)", toolRectTitle: "Rectangle (R)", toolSquareTitle: "Square 1:1 (S)",
+      toolPan: "Pan", toolPanTitle: "Pan (H): drag to move the canvas", dockPin: "Pin", dockRect: "Rect", dockExport: "Export",
       undoTitle: "Undo (" + MOD_EN + "+Z)", redoTitle: "Redo (" + REDO_EN + ")", zoomOutTitle: "Zoom out (-)",
       zoomInTitle: "Zoom in (+)", zoomFitTitle: "Fit (0)", zoom100Title: "Actual size (1)",
       fit: "Fit", dropImages: "Drop images", pasteToAdd: "to paste",
@@ -33,7 +34,12 @@
       emptyHint: "Drop images into the left panel or paste with", toolHintSmart: "Click to snap to an element or place a pin; drag to mark a rectangle (Shift locks square) · 2-finger swipe / Space+drag to pan · pinch / " + ZOOM_SCROLL_EN + " to zoom",
       toolHintPin: "Click to snap an annotation to an element, or place a pin if no element is found",
       toolHintRect: "Drag to mark a rectangle; hold Shift to lock a square",
-      toolHintSquare: "Drag to mark a 1:1 square",
+      toolHintSquare: "Drag to mark a 1:1 square", toolHintPan: "Drag to pan · H",
+      touchHintSmart: "Tap to snap to an element or place a pin; drag to mark · two-finger pinch to zoom and pan",
+      touchHintPin: "Tap to snap to an element or place a pin",
+      touchHintRect: "Drag to mark a rectangle",
+      touchHintSquare: "Drag to mark a 1:1 square",
+      touchHintPan: "Drag to pan · use two fingers to zoom and pan",
       element: "Element", pin: "Pin", rectangle: "Rectangle", square: "Square",
       commentPlaceholder: "Describe the UI change you want...", delete: "Delete", cancel: "Cancel",
       save: "Save", thisScreen: "This screen", allScreens: "All screens",
@@ -57,9 +63,10 @@
     },
     ja: {
       tools: "ツール", history: "履歴", zoom: "ズーム", language: "言語", screens: "画面",
-      annotations: "注釈一覧", toolSmart: "スマート", toolPin: "要素・ピン", toolRect: "矩形枠",
+      notes: "注釈", close: "閉じる", annotations: "注釈一覧", toolSmart: "スマート", toolPin: "要素・ピン", toolRect: "矩形枠",
       toolSquare: "正方形 1:1", toolSmartTitle: "スマート (V)：クリックで要素に吸着またはピン、ドラッグで矩形、Shift で正方形",
       toolPinTitle: "要素・ピン (P)", toolRectTitle: "矩形枠 (R)", toolSquareTitle: "正方形 1:1 (S)",
+      toolPan: "移動", toolPanTitle: "移動 (H)：ドラッグでキャンバスを移動", dockPin: "ピン", dockRect: "矩形", dockExport: "出力",
       undoTitle: "元に戻す (" + MOD_JA + "Z)", redoTitle: "やり直す (" + REDO_JA + ")", zoomOutTitle: "縮小 (-)",
       zoomInTitle: "拡大 (+)", zoomFitTitle: "画面に合わせる (0)", zoom100Title: "等倍 (1)",
       fit: "フィット", dropImages: "画像をドロップ", pasteToAdd: "で貼り付け",
@@ -67,7 +74,12 @@
       emptyHint: "左の枠へドロップするか", toolHintSmart: "クリックで要素に吸着またはピンを配置／ドラッグで矩形（Shift で正方形）／2本指スワイプ・Space+ドラッグでパン／ピンチ・" + ZOOM_SCROLL_JA + "でズーム",
       toolHintPin: "クリックで要素に吸着した注釈を追加。要素がなければピンを配置",
       toolHintRect: "ドラッグで矩形を指定（Shift で正方形）",
-      toolHintSquare: "ドラッグで 1:1 の正方形を指定",
+      toolHintSquare: "ドラッグで 1:1 の正方形を指定", toolHintPan: "ドラッグで移動 · H",
+      touchHintSmart: "タップで要素に吸着またはピンを配置、ドラッグで範囲指定 · 2本指でズームと移動",
+      touchHintPin: "タップで要素に吸着、要素がなければピンを配置",
+      touchHintRect: "ドラッグで矩形を指定",
+      touchHintSquare: "ドラッグで 1:1 の正方形を指定",
+      touchHintPan: "ドラッグで移動 · 2本指でズームと移動",
       element: "要素", pin: "ピン", rectangle: "矩形", square: "正方形",
       commentPlaceholder: "変更したい内容を入力してください", delete: "削除", cancel: "キャンセル",
       save: "保存", thisScreen: "この画面", allScreens: "全画面",
@@ -116,7 +128,16 @@
       pin: strings.toolHintPin,
       rect: strings.toolHintRect,
       square: strings.toolHintSquare,
+      pan: strings.toolHintPan,
     };
+  }
+
+  function hintForTool(tool) {
+    var strings = STRINGS[state.lang];
+    if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) {
+      return strings["touchHint" + tool.charAt(0).toUpperCase() + tool.slice(1)] || TOOL_HINTS[tool] || "";
+    }
+    return TOOL_HINTS[tool] || "";
   }
   var ICONS = {
     edit: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19l1-4 9.5-9.5 3 3L9 18z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>',
@@ -145,6 +166,10 @@
     lang: "en",
   };
   var gesture = null;
+  var activeTouches = new Map();
+  var pinchEndedCooldown = false;
+  var openDrawer = null;
+  var layoutBreakpoint = null;
   var imageCache = {};
   var activeToastRenderer = null;
   var statusMessage = null;
@@ -193,6 +218,7 @@
     modalClose: $("modalClose"),
     toast: $("toast"),
     langToggle: document.querySelector(".lang-toggle"),
+    drawerScrim: $("drawerScrim"),
   };
 
   // ------------------------------------------------------------------ helpers
@@ -573,6 +599,7 @@
 
   function renderThumbs() {
     el.screenCount.textContent = String(state.screens.length);
+    $("mobileScreenCount").textContent = String(state.screens.length);
     el.thumbs.textContent = "";
     state.screens.forEach(function (s) {
       var b = node("button", "thumb" + (s.id === state.currentId ? " active" : ""));
@@ -590,6 +617,7 @@
       if (n) b.appendChild(node("span", "thumb-count", String(n)));
       b.addEventListener("click", function () {
         selectScreen(s.id);
+        closeDrawers();
       });
       el.thumbs.appendChild(b);
     });
@@ -611,7 +639,7 @@
       el.shot.src = s.url;
       fit();
     }
-    el.hint.textContent = TOOL_HINTS[state.tool];
+    el.hint.textContent = hintForTool(state.tool);
     renderOverlay();
   }
 
@@ -685,6 +713,11 @@
     if (selected) {
       [["nw", p.x, p.y], ["ne", p.x + w, p.y], ["sw", p.x, p.y + h], ["se", p.x + w, p.y + h]].forEach(function (hd) {
         svg("rect", {
+          class: "handle-hit " + hd[0], "data-handle": hd[0], "data-ann": a.id,
+          x: hd[1] - 14, y: hd[2] - 14, width: 28, height: 28, rx: 14,
+          fill: "transparent", stroke: "none",
+        }, o);
+        svg("rect", {
           class: "handle " + hd[0], "data-handle": hd[0], "data-ann": a.id,
           x: hd[1] - 5, y: hd[2] - 5, width: 10, height: 10, rx: 2,
           fill: "#0D1110", stroke: color, "stroke-width": 2,
@@ -704,6 +737,7 @@
       return state.filter === "all" || (s && a.screenId === s.id);
     });
     el.annCount.textContent = String(list.length);
+    $("mobileAnnCount").textContent = String(list.length);
     document.querySelectorAll(".seg button").forEach(function (b) {
       b.classList.toggle("active", b.getAttribute("data-filter") === state.filter);
       b.setAttribute("aria-selected", String(b.getAttribute("data-filter") === state.filter));
@@ -776,7 +810,7 @@
       b.classList.toggle("active", b.getAttribute("data-tool") === state.tool);
     });
     el.viewport.className = "viewport tool-" + state.tool + (state.space ? " space" : "");
-    el.hint.textContent = currentScreen() ? TOOL_HINTS[state.tool] : "";
+    el.hint.textContent = currentScreen() ? hintForTool(state.tool) : "";
   }
 
   // ------------------------------------------------------------------ actions
@@ -795,6 +829,28 @@
     state.hoverElement = null;
     renderTools();
     renderOverlay();
+  }
+
+  function closeDrawers() {
+    document.body.classList.remove("drawer-screens-open", "drawer-notes-open");
+    document.querySelectorAll("[data-drawer-open]").forEach(function (button) {
+      button.setAttribute("aria-expanded", "false");
+    });
+    el.drawerScrim.hidden = true;
+    openDrawer = null;
+  }
+
+  function toggleDrawer(name) {
+    if (openDrawer === name) {
+      closeDrawers();
+      return;
+    }
+    if (state.popover) closePopover(true);
+    closeDrawers();
+    openDrawer = name;
+    document.body.classList.add(name === "screens" ? "drawer-screens-open" : "drawer-notes-open");
+    el.drawerScrim.hidden = false;
+    document.querySelector('[data-drawer-open="' + name + '"]').setAttribute("aria-expanded", "true");
   }
 
   function focusAnnotation(id, edit) {
@@ -958,6 +1014,14 @@
 
   function updateHover(e) {
     var s = currentScreen();
+    if (e.pointerType === "touch") {
+      if (state.hoverElement) {
+        state.hoverElement = null;
+        renderOverlay();
+      }
+      el.hoverTag.hidden = true;
+      return;
+    }
     if (!s || gesture || state.space || (state.tool !== "smart" && state.tool !== "pin")) {
       if (state.hoverElement) {
         state.hoverElement = null;
@@ -989,13 +1053,87 @@
     }
   }
 
+  function touchPair(ids) {
+    var first = activeTouches.get(ids[0]);
+    var second = activeTouches.get(ids[1]);
+    if (!first || !second) return null;
+    var dx = second.x - first.x;
+    var dy = second.y - first.y;
+    return {
+      midpoint: { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2 },
+      distance: Math.sqrt(dx * dx + dy * dy),
+    };
+  }
+
+  function beginPinch() {
+    var ids = Array.from(activeTouches.keys()).slice(0, 2);
+    var pair = touchPair(ids);
+    if (!pair) return;
+    if (gesture && (gesture.type === "create" || gesture.type === "move" || gesture.type === "resize")) {
+      if (gesture.type === "move" || gesture.type === "resize") {
+        var annotation = annotationById(gesture.id);
+        if (annotation) annotation.rect = gesture.orig.slice();
+        if (gesture.moved) state.undo.pop();
+      }
+      gesture = null;
+      el.dims.hidden = true;
+      renderAll();
+    }
+    if (state.popover) closePopover(true);
+    pinchEndedCooldown = false;
+    gesture = {
+      type: "pinch",
+      ids: ids,
+      midpoint: pair.midpoint,
+      distance: Math.max(1, pair.distance),
+      zoom: state.zoom,
+      panX: state.panX,
+      panY: state.panY,
+    };
+    el.viewport.classList.add("panning");
+    state.hoverElement = null;
+    el.hoverTag.hidden = true;
+    renderOverlay();
+  }
+
+  function movePinch() {
+    if (!gesture || gesture.type !== "pinch") return;
+    var pair = touchPair(gesture.ids);
+    if (!pair) return;
+    var bounds = el.viewport.getBoundingClientRect();
+    var startX = gesture.midpoint.x - bounds.left;
+    var startY = gesture.midpoint.y - bounds.top;
+    var currentX = pair.midpoint.x - bounds.left;
+    var currentY = pair.midpoint.y - bounds.top;
+    var imageX = (startX - gesture.panX) / gesture.zoom;
+    var imageY = (startY - gesture.panY) / gesture.zoom;
+    var zoom = clamp(gesture.zoom * (pair.distance / gesture.distance), 0.05, 8);
+    state.zoom = zoom;
+    state.panX = currentX - imageX * zoom;
+    state.panY = currentY - imageY * zoom;
+    applyTransform();
+  }
+
   el.viewport.addEventListener("pointerdown", function (e) {
     var s = currentScreen();
     if (!s || e.button === 2) return;
+    if (e.pointerType === "touch") {
+      activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
     if (state.popover) closePopover(true);
-    el.viewport.setPointerCapture(e.pointerId);
+    try {
+      el.viewport.setPointerCapture(e.pointerId);
+    } catch (err) {
+      /* pointer capture may be unavailable */
+    }
+    if (e.pointerType === "touch" && pinchEndedCooldown) return;
+    if (e.pointerType === "touch" && activeTouches.size === 2) {
+      beginPinch();
+      return;
+    }
+    if (e.pointerType === "touch" && activeTouches.size > 2) return;
     var start = { x: e.clientX, y: e.clientY };
-    if (state.space || e.button === 1) {
+    if (state.space || e.button === 1 || state.tool === "pan") {
       gesture = { type: "pan", start: start, panX: state.panX, panY: state.panY };
       el.viewport.classList.add("panning");
       return;
@@ -1032,6 +1170,14 @@
   });
 
   el.viewport.addEventListener("pointermove", function (e) {
+    if (e.pointerType === "touch" && activeTouches.has(e.pointerId)) {
+      activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (gesture && gesture.type === "pinch") {
+        movePinch();
+        return;
+      }
+      if (pinchEndedCooldown) return;
+    }
     if (!gesture) return updateHover(e);
     var s = currentScreen();
     var dx = e.clientX - gesture.start.x;
@@ -1089,6 +1235,32 @@
   });
 
   function endGesture(e) {
+    var wasTouch = e.pointerType === "touch";
+    if (wasTouch) {
+      activeTouches.delete(e.pointerId);
+      if (gesture && gesture.type === "pinch") {
+        gesture = null;
+        if (activeTouches.size === 0) pinchEndedCooldown = false;
+        else pinchEndedCooldown = true;
+        el.viewport.classList.remove("panning");
+        try {
+          el.viewport.releasePointerCapture(e.pointerId);
+        } catch (err) {
+          /* already released */
+        }
+        renderOverlay();
+        return;
+      }
+      if (pinchEndedCooldown) {
+        if (activeTouches.size === 0) pinchEndedCooldown = false;
+        try {
+          el.viewport.releasePointerCapture(e.pointerId);
+        } catch (err) {
+          /* already released */
+        }
+        return;
+      }
+    }
     if (!gesture) return;
     var g = gesture;
     gesture = null;
@@ -1101,7 +1273,7 @@
     }
     var s = currentScreen();
     if (!s) return;
-    if (g.type === "pan") return;
+    if (g.type === "pan" || g.type === "pinch") return;
     if (g.type === "move" || g.type === "resize") {
       if (g.moved) changed();
       else openPopover(g.id, false);
@@ -1227,6 +1399,17 @@
   );
 
   window.addEventListener("resize", function () {
+    var nextBreakpoint = window.innerWidth <= 720 ? "phone" : window.innerWidth <= 1024 ? "tablet" : "desktop";
+    if (layoutBreakpoint !== nextBreakpoint) {
+      layoutBreakpoint = nextBreakpoint;
+      fit();
+    }
+    renderOverlay();
+    positionPopover();
+  });
+  layoutBreakpoint = window.innerWidth <= 720 ? "phone" : window.innerWidth <= 1024 ? "tablet" : "desktop";
+  window.addEventListener("orientationchange", function () {
+    fit();
     renderOverlay();
     positionPopover();
   });
@@ -1241,6 +1424,11 @@
     var mod = e.metaKey || e.ctrlKey;
     if (!el.modal.hidden) {
       if (e.key === "Escape") closeModal();
+      return;
+    }
+    if (openDrawer && e.key === "Escape") {
+      e.preventDefault();
+      closeDrawers();
       return;
     }
     if (state.popover && e.key === "Enter" && mod) {
@@ -1282,6 +1470,10 @@
       case "s":
       case "S":
         setTool("square");
+        break;
+      case "h":
+      case "H":
+        setTool("pan");
         break;
       case " ":
         e.preventDefault();
@@ -1381,6 +1573,19 @@
     b.addEventListener("click", function () {
       setTool(b.getAttribute("data-tool"));
     });
+  });
+  document.querySelectorAll("[data-drawer-open]").forEach(function (button) {
+    button.addEventListener("click", function () {
+      toggleDrawer(button.getAttribute("data-drawer-open"));
+    });
+  });
+  document.querySelectorAll("[data-drawer-close]").forEach(function (button) {
+    button.addEventListener("click", closeDrawers);
+  });
+  el.drawerScrim.addEventListener("click", closeDrawers);
+  document.querySelector('[data-action="fit"]').addEventListener("click", fit);
+  document.querySelector('[data-action="export"]').addEventListener("click", function () {
+    el.exportBtn.click();
   });
   if (el.langToggle) {
     el.langToggle.querySelectorAll("[data-lang]").forEach(function (button) {

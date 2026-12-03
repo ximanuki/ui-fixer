@@ -39,6 +39,15 @@ bun run src/cli.ts --dir ./screenshots --build-static report.html
 The HTML file works locally without a server. Static exports remain in the browser until
 downloaded.
 
+## Smartphone and tablet support
+
+The studio adapts to phones and tablets on iOS, iPadOS, and Android. Phones use a compact
+top bar, a pinned bottom tool dock, and slide-up Screens and Notes sheets. Tablets use a
+full-width stage with slide-over Screens and Notes drawers. Touch gestures support
+two-finger pinch-zoom and pan; select the Hand/Pan tool or press `H` to pan with one
+finger or pointer. The layouts are especially useful for reviewing a `--build-static`
+single-file HTML export directly on a mobile device.
+
 ## Features
 
 - Add screenshot annotations by snapping to semantic elements, placing pins, or drawing
@@ -61,6 +70,7 @@ downloaded.
 | Element and pin tool | `P` |
 | Rectangle tool | `R` |
 | Square 1:1 tool | `S` |
+| Hand / Pan tool | `H` |
 | Lock a rectangle to a square | Hold `Shift` while dragging |
 | Pan with a mouse or trackpad | Hold `Space` and drag; middle-button drag also works |
 | Save the annotation popover | `Cmd+Enter` or `Ctrl+Enter` |

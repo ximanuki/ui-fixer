@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -640,20 +641,31 @@ describe("version flags", () => {
 });
 
 describe("static assets", () => {
+  test("include the responsive viewport, pan tool, and mobile drawer controls", () => {
+    const html = readFileSync(join(import.meta.dir, "../public/index.html"), "utf8");
+    const css = readFileSync(join(import.meta.dir, "../public/style.css"), "utf8");
+    expect(html).toContain('name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"');
+    expect(html).toContain('data-tool="pan"');
+    expect(html).toContain('data-drawer-open="screens"');
+    expect(html).toContain('data-drawer-open="notes"');
+    expect(css).toContain("height: 100dvh");
+    expect(css).toContain("@media (min-width: 721px) and (max-width: 1024px)");
+    expect(css).toContain("@media (max-width: 720px)");
+    for (const edge of ["top", "bottom", "left", "right"]) {
+      expect(css).toContain(`env(safe-area-inset-${edge})`);
+    }
+    expect(css).toContain("#popText");
+    expect(css).toContain("font-size: 16px");
+  });
+
   test("contain no emoji", () => {
-    const emoji = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}]/u;
-    for (const file of [
-      "../src/cli.ts",
-      "../public/index.html",
-      "../public/style.css",
-      "../public/app.js",
-      "../public/format.js",
-      "../adapters/ELEMENTS_SCHEMA.md",
-      "../adapters/playwright-elements.mjs",
-      "../README.md",
-      "../README.ja.md",
-    ]) {
-      const text = readFileSync(join(import.meta.dir, file), "utf8");
+    const emoji = /[\p{Extended_Pictographic}\p{Regional_Indicator}\u{1F3FB}-\u{1F3FF}\uFE0F]/u;
+    const trackedFiles = execFileSync("git", ["ls-files", "-z"], { encoding: "utf8" })
+      .split("\0")
+      .filter(Boolean)
+      .filter((file) => /\.(?:md|html|css|js|ts|mjs|json|ya?ml|toml|txt|sh|svg|xml|lock)$/i.test(file) || /(?:^|\/)(?:LICENSE|Makefile|\.gitignore|\.npmignore|\.editorconfig)$/.test(file));
+    for (const file of trackedFiles) {
+      const text = readFileSync(resolve(import.meta.dir, "..", file), "utf8");
       expect(emoji.test(text)).toBe(false);
     }
   });
