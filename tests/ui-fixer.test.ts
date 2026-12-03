@@ -656,6 +656,8 @@ describe("static assets", () => {
     }
     expect(css).toContain("#popText");
     expect(css).toContain("font-size: 16px");
+    expect(css).toContain("@media (pointer: coarse), (max-width: 720px)");
+    expect(css).toContain(".popover kbd");
   });
 
   test("contain no emoji", () => {

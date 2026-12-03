@@ -1413,3 +1413,9 @@ body.dragging-file .dropzone {
     pointer-events: all;
   }
 }
+
+@media (pointer: coarse), (max-width: 720px) {
+  .popover kbd {
+    display: none;
+  }
+}

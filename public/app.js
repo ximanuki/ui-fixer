@@ -856,6 +856,7 @@
   function focusAnnotation(id, edit) {
     var a = annotationById(id);
     if (!a) return;
+    closeDrawers();
     if (a.screenId !== state.currentId) {
       closePopover(true);
       state.currentId = a.screenId;
@@ -1270,6 +1271,15 @@
       el.viewport.releasePointerCapture(e.pointerId);
     } catch (err) {
       /* already released */
+    }
+    if (e.type === "pointercancel") {
+      if ((g.type === "move" || g.type === "resize") && g.moved) {
+        var annotation = annotationById(g.id);
+        if (annotation) annotation.rect = g.orig.slice();
+        state.undo.pop();
+      }
+      renderAll();
+      return;
     }
     var s = currentScreen();
     if (!s) return;
@@ -1938,6 +1948,7 @@
       toast(t("noAnnotations"), true, function () { return t("noAnnotations"); });
       return;
     }
+    closeDrawers();
     el.exportBtn.disabled = true;
     setStatus("exporting");
     renderImages()
