@@ -1362,6 +1362,7 @@ body.dragging-file .dropzone {
 .live-control > span[data-i18n],
 .filmstrip .pane-head > span[data-i18n] {
   display: inline-flex;
+  flex: none;
   align-items: center;
   justify-content: center;
   line-height: 1;

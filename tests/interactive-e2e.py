@@ -793,6 +793,8 @@ def run_e2e():
                 ".motion-control",
                 "#motionFreeze",
                 ".route-control",
+                ".route-control > span",
+                "#routeInput",
                 "#liveReload",
                 ".viewport",
                 ".panel .seg",
