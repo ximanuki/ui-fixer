@@ -187,6 +187,106 @@ def assert_live_annotation_alignment(page, selector):
     assert measurement["topDiff"] <= 2, measurement
 
 
+def world_position(page):
+    return page.locator("#world").evaluate("""element => {
+      const matrix = new DOMMatrixReadOnly(getComputedStyle(element).transform);
+      return {x: matrix.m41, y: matrix.m42};
+    }""")
+
+
+def run_wheel_pan_e2e(browser):
+    proc, url, output = start_studio(["--html", "examples/demo/01_dashboard.html"])
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    errors = attach_error_checks(page)
+    try:
+        page.goto(url, wait_until="load")
+        page.locator("#liveFrame").wait_for(state="visible")
+        page.wait_for_function("""() => {
+          const frame = document.querySelector('#liveFrame');
+          return frame && frame.contentDocument && frame.contentDocument.readyState === 'complete';
+        }""")
+        viewport = page.locator("#viewport").bounding_box()
+        frame = page.locator("#liveFrame").bounding_box()
+        margin_x = viewport["x"] + 5
+        margin_y = viewport["y"] + viewport["height"] / 2
+        assert not (
+            frame["x"] <= margin_x <= frame["x"] + frame["width"]
+            and frame["y"] <= margin_y <= frame["y"] + frame["height"]
+        ), (viewport, frame, margin_x, margin_y)
+        before = world_position(page)
+        page.mouse.move(margin_x, margin_y)
+        page.mouse.wheel(36, 54)
+        page.wait_for_function(
+            "(before) => { const m = new DOMMatrixReadOnly(getComputedStyle(document.querySelector('#world')).transform); return Math.abs(m.m41 - before.x) > .5 && Math.abs(m.m42 - before.y) > .5; }",
+            arg=before,
+        )
+        print("W1 PASS: Interact-mode horizontal and vertical wheel pan on viewport margin")
+
+        page.locator("#viewportPreset").select_option("1440x900")
+        page.wait_for_timeout(80)
+        doc_metrics = page.locator("#liveFrame").evaluate("""frame => {
+          const root = frame.contentDocument.scrollingElement;
+          return {x: root.scrollWidth - root.clientWidth, y: root.scrollHeight - root.clientHeight};
+        }""")
+        assert doc_metrics["x"] <= 1 and doc_metrics["y"] <= 1, doc_metrics
+        frame = page.locator("#liveFrame").bounding_box()
+        before = world_position(page)
+        page.mouse.move(frame["x"] + frame["width"] / 2, frame["y"] + frame["height"] / 2)
+        page.mouse.wheel(0, 70)
+        page.wait_for_function(
+            "(before) => { const m = new DOMMatrixReadOnly(getComputedStyle(document.querySelector('#world')).transform); return Math.abs(m.m42 - before.y) > .5; }",
+            arg=before,
+        )
+        print("W2 PASS: wheel over non-scrollable Desktop prototype pans the world")
+
+        page.locator("#viewportPreset").select_option("390x844")
+        page.wait_for_function("""() => {
+          const frame = document.querySelector('#liveFrame');
+          const root = frame.contentDocument && frame.contentDocument.scrollingElement;
+          return root && root.scrollHeight > root.clientHeight + 1;
+        }""")
+        before = world_position(page)
+        inner_before = page.locator("#liveFrame").evaluate("frame => frame.contentDocument.scrollingElement.scrollTop")
+        frame = page.locator("#liveFrame").bounding_box()
+        page.mouse.move(frame["x"] + frame["width"] / 2, frame["y"] + frame["height"] / 2)
+        page.mouse.wheel(0, 90)
+        page.wait_for_function(
+            "(before) => document.querySelector('#liveFrame').contentDocument.scrollingElement.scrollTop > before",
+            arg=inner_before,
+        )
+        unchanged = world_position(page)
+        assert abs(unchanged["x"] - before["x"]) < 0.5 and abs(unchanged["y"] - before["y"]) < 0.5, (before, unchanged)
+
+        # This demo overflows horizontally at phone width; constrain that axis to test canvas panning.
+        page.locator("#liveFrame").evaluate("""frame => {
+          frame.contentDocument.documentElement.style.overflowX = 'hidden';
+          frame.contentDocument.body.style.overflowX = 'hidden';
+        }""")
+        before = world_position(page)
+        page.mouse.wheel(70, 0)
+        page.wait_for_function(
+            "(before) => { const m = new DOMMatrixReadOnly(getComputedStyle(document.querySelector('#world')).transform); return Math.abs(m.m41 - before.x) > .5; }",
+            arg=before,
+        )
+        print("W3 PASS: Mobile vertical wheel scrolls the prototype while horizontal wheel pans the world")
+
+        viewport = page.locator("#viewport").bounding_box()
+        margin_x = viewport["x"] + 5
+        margin_y = viewport["y"] + viewport["height"] / 2
+        before = world_position(page)
+        page.mouse.move(margin_x, margin_y)
+        page.mouse.wheel(0, 48)
+        page.wait_for_function(
+            "(before) => { const m = new DOMMatrixReadOnly(getComputedStyle(document.querySelector('#world')).transform); return Math.abs(m.m42 - before.y) > .5; }",
+            arg=before,
+        )
+        assert not errors, errors
+        print("W4 PASS: viewport margin continues to pan with a scrollable Mobile prototype; 0 browser errors")
+    finally:
+        page.close()
+        stop_studio(proc, output)
+
+
 def assert_motion_control_flow(page):
     frame = page.frame_locator("#liveFrame")
     page.locator("#motionSpeed").select_option("0.25")
@@ -369,6 +469,7 @@ def run_e2e():
             stop_studio(proc, output)
 
         run_motion_review_e2e(browser)
+        run_wheel_pan_e2e(browser)
 
         # R4: loopback proxy, same-origin POST, route navigation, and redirect block.
         upstream = start_upstream()
@@ -448,25 +549,95 @@ def run_e2e():
                 assert_live_annotation_alignment(page, selector)
             print("R6 PASS: overlay annotations align to live target within 2px at Desktop, Tablet, and Phone")
 
-            dimensions = [(1440, 900), (1180, 820), (820, 1180), (844, 390), (667, 375), (390, 844)]
-            for language in ("en", "ja"):
-                page.locator(f'[data-lang="{language}"]').click()
-                for width, height in dimensions:
-                    page.set_viewport_size({"width": width, "height": height})
-                    page.wait_for_timeout(80)
-                    sizes = page.evaluate("""() => ({
-                      top: [document.querySelector('.topbar').scrollWidth, document.querySelector('.topbar').clientWidth],
-                      live: [
-                        document.querySelector('.live-bar').scrollWidth,
-                        document.querySelector('.live-bar').clientWidth,
-                        document.querySelector('.live-bar').scrollHeight,
-                        document.querySelector('.live-bar').clientHeight
-                      ]
-                    })""")
+            dimensions = [(1440, 900), (1280, 800), (1040, 760), (820, 1180), (390, 844), (375, 667)]
+            stable_selectors = [
+                ".brand",
+                ".toolbar:not(.compact)",
+                ".toolbar.compact:not(.zoom)",
+                ".toolbar.zoom",
+                ".lang-toggle",
+                ".drawer-toggle",
+                ".live-bar",
+                ".live-mode",
+                ".viewport-control",
+                ".motion-control",
+                "#motionFreeze",
+                ".route-control",
+                "#liveReload",
+                ".viewport",
+                ".panel .seg",
+            ]
+            for width, height in dimensions:
+                page.set_viewport_size({"width": width, "height": height})
+                page.wait_for_timeout(260)
+                page.locator('[data-lang="en"]').click()
+                page.wait_for_timeout(50)
+                english = page.evaluate("""selectors => ({
+                  boxes: selectors.flatMap(selector => Array.from(document.querySelectorAll(selector), element => {
+                    const r = element.getBoundingClientRect();
+                    return {selector, x: r.x, y: r.y, width: r.width, height: r.height};
+                  })),
+                  overflow: document.documentElement.scrollWidth - window.innerWidth,
+                  top: [document.querySelector('.topbar').scrollWidth, document.querySelector('.topbar').clientWidth],
+                  live: [
+                    document.querySelector('.live-bar').scrollWidth,
+                    document.querySelector('.live-bar').clientWidth,
+                    document.querySelector('.live-bar').scrollHeight,
+                    document.querySelector('.live-bar').clientHeight
+                  ]
+                })""", stable_selectors)
+                page.locator('[data-lang="ja"]').click()
+                page.wait_for_timeout(50)
+                japanese = page.evaluate("""selectors => ({
+                  boxes: selectors.flatMap(selector => Array.from(document.querySelectorAll(selector), element => {
+                    const r = element.getBoundingClientRect();
+                    return {selector, x: r.x, y: r.y, width: r.width, height: r.height};
+                  })),
+                  overflow: document.documentElement.scrollWidth - window.innerWidth,
+                  top: [document.querySelector('.topbar').scrollWidth, document.querySelector('.topbar').clientWidth],
+                  live: [
+                    document.querySelector('.live-bar').scrollWidth,
+                    document.querySelector('.live-bar').clientWidth,
+                    document.querySelector('.live-bar').scrollHeight,
+                    document.querySelector('.live-bar').clientHeight
+                  ]
+                })""", stable_selectors)
+                assert len(english["boxes"]) == len(japanese["boxes"]), (width, height, english, japanese)
+                for en_box, ja_box in zip(english["boxes"], japanese["boxes"]):
+                    for dimension in ("x", "y", "width", "height"):
+                        assert abs(en_box[dimension] - ja_box[dimension]) <= 1, (width, height, en_box, ja_box)
+                for language, sizes in (("en", english), ("ja", japanese)):
+                    assert sizes["overflow"] <= 0, (language, width, height, sizes)
                     assert sizes["top"][0] <= sizes["top"][1], (language, width, height, sizes)
                     assert sizes["live"][0] <= sizes["live"][1], (language, width, height, sizes)
                     assert sizes["live"][2] <= sizes["live"][3], (language, width, height, sizes)
-            print("R6 PASS: responsive topbar/live-bar EN+JA at six viewport sizes")
+
+            page.set_viewport_size({"width": 1440, "height": 900})
+            for language, expected_freeze, expected_resume in (
+                ("en", "Freeze", "Resume"),
+                ("ja", "一時停止", "再開"),
+            ):
+                page.locator(f'[data-lang="{language}"]').click()
+                for expected_label in (expected_resume, expected_freeze):
+                    before = page.evaluate("""() => ["#motionFreeze", ".route-control", "#liveReload"].map(selector => {
+                      const r = document.querySelector(selector).getBoundingClientRect();
+                      return {x: r.x, y: r.y, width: r.width, height: r.height};
+                    })""")
+                    page.locator("#motionFreeze").click()
+                    page.wait_for_function(
+                        "expected => document.querySelector('#motionFreeze').innerText.startsWith(expected)",
+                        arg=expected_label,
+                    )
+                    after = page.evaluate("""() => ["#motionFreeze", ".route-control", "#liveReload"].map(selector => {
+                      const r = document.querySelector(selector).getBoundingClientRect();
+                      return {x: r.x, y: r.y, width: r.width, height: r.height};
+                    })""")
+                    for before_box, after_box in zip(before, after):
+                        for dimension in ("x", "y", "width", "height"):
+                            assert abs(before_box[dimension] - after_box[dimension]) <= 1, (language, expected_label, before_box, after_box)
+                assert page.locator("#motionFreeze").inner_text().startswith(expected_freeze)
+            assert not errors, errors
+            print("R6 PASS: EN/JA control bounds, Freeze/Resume bounds, no horizontal overflow across all six viewports; 0 browser errors")
             page.close()
 
             proc, url, output = start_studio(["--dir", "examples/demo"])

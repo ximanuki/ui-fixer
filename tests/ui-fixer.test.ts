@@ -1044,6 +1044,7 @@ describe("static assets", () => {
   test("include the responsive viewport, pan tool, tablet fit, favicon, and mobile drawer controls", () => {
     const html = readFileSync(join(import.meta.dir, "../public/index.html"), "utf8");
     const css = readFileSync(join(import.meta.dir, "../public/style.css"), "utf8");
+    const app = readFileSync(join(import.meta.dir, "../public/app.js"), "utf8");
     expect(html).toContain('name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"');
     expect(html).toContain('rel="icon"');
     expect(html).toContain('id="tabletFit"');
@@ -1063,6 +1064,17 @@ describe("static assets", () => {
     expect(css).toContain(".popover kbd");
     expect(css).toContain(".icon-btn.drawer-close");
     expect(css).toContain(".icon-btn.tablet-fit");
+    expect(css.indexOf(".i18n-stable {")).toBeLessThan(css.indexOf("@media"));
+    expect(css).toContain("grid-template-columns: 1fr 1fr");
+    expect(css).toContain("width: 176px");
+    expect(css).toContain("width: 142px");
+    expect(css).toContain("width: 60px");
+    expect(css).toContain(".popover-kind {\n  white-space: nowrap;\n  flex: none;");
+    for (const helper of ["normalizeWheelDelta", "panCanvasByWheel", "canScrollInDirection", "shouldLetPrototypeScroll", "setStableLabel", "setLocalizedText", "initStableI18nWidths"]) {
+      expect(app).toContain(`function ${helper}(`);
+    }
+    expect(app).toContain('initStableI18nWidths();');
+    expect(app).toContain('doc.addEventListener("wheel", function (event)');
     expect(css).toContain("@media (max-height: 500px)");
     expect(css).toContain("@media (max-width: 720px) and (max-height: 500px)");
     if (process.platform !== "win32") {

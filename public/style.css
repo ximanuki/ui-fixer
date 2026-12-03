@@ -1278,6 +1278,73 @@ body.dragging-file .dropzone {
   color: #1b0d0d;
 }
 
+.i18n-stable {
+  display: inline-grid;
+  align-items: center;
+  justify-items: center;
+}
+
+.i18n-stable > .i18n-label,
+.i18n-stable::before,
+.i18n-stable::after {
+  grid-area: 1 / 1;
+  white-space: nowrap;
+}
+
+.i18n-stable::before {
+  content: attr(data-en);
+}
+
+.i18n-stable::after {
+  content: attr(data-ja);
+}
+
+.i18n-stable::before,
+.i18n-stable::after {
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+
+.live-control > span > .i18n-stable {
+  justify-items: end;
+}
+
+.live-mode {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.live-mode-button {
+  justify-content: center;
+}
+
+.viewport-control select {
+  width: 176px;
+}
+
+.motion-control select {
+  width: 60px;
+}
+
+.popover-kind {
+  white-space: nowrap;
+  flex: none;
+}
+
+.seg {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.seg button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
 @media (max-width: 1280px) {
   .tool kbd {
     display: none;
@@ -1736,12 +1803,12 @@ body.dragging-file .dropzone {
     display: none;
   }
 
-  .live-mode-button {
-    padding-inline: 5px;
+  .viewport-control select {
+    width: 142px;
   }
 
-  .viewport-control select {
-    max-width: 142px;
+  .live-mode-button {
+    padding-inline: 5px;
   }
 
   .route-control {

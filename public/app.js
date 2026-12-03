@@ -188,6 +188,7 @@
   var activeToastRenderer = null;
   var statusMessage = null;
   var motionSyncRaf = 0;
+  var lastInnerScrollAt = 0;
 
   var $ = function (id) {
     return document.getElementById(id);
@@ -248,6 +249,136 @@
 
   function clamp(v, lo, hi) {
     return Math.max(lo, Math.min(hi, v));
+  }
+
+  function normalizeWheelDelta(e) {
+    var dx = e.deltaX;
+    var dy = e.deltaY;
+    if (e.deltaMode === 1) {
+      dx *= 16;
+      dy *= 16;
+    } else if (e.deltaMode === 2) {
+      var vh = el.viewport.clientHeight || 600;
+      dx *= vh;
+      dy *= vh;
+    }
+    return { dx: dx, dy: dy };
+  }
+
+  function panCanvasByWheel(dx, dy, shiftKey) {
+    if (dx === 0 && shiftKey) {
+      dx = dy;
+      dy = 0;
+    }
+    state.panX -= dx;
+    state.panY -= dy;
+    state.hoverElement = null;
+    el.hoverTag.hidden = true;
+    applyTransform();
+  }
+
+  function canScrollInDirection(target, root, dx, dy) {
+    var current = target && target.nodeType === 1 ? target : root;
+    var result = { x: false, y: false, hasOverflowX: false, hasOverflowY: false };
+    while (current) {
+      if (current.nodeType === 1) {
+        var doc = current.ownerDocument;
+        var isDocumentRoot =
+          current === root || (doc && (current === doc.documentElement || current === doc.body));
+        var style = window.getComputedStyle(current);
+        var overflowX = style.overflowX;
+        var overflowY = style.overflowY;
+        var canOverflowX = isDocumentRoot
+          ? overflowX === "auto" || overflowX === "scroll" || overflowX === "visible"
+          : overflowX === "auto" || overflowX === "scroll" || overflowX === "overlay";
+        var canOverflowY = isDocumentRoot
+          ? overflowY === "auto" || overflowY === "scroll" || overflowY === "visible"
+          : overflowY === "auto" || overflowY === "scroll" || overflowY === "overlay";
+        var hasOverflowX = canOverflowX && current.scrollWidth > current.clientWidth + 1;
+        var hasOverflowY = canOverflowY && current.scrollHeight > current.clientHeight + 1;
+        result.hasOverflowX = result.hasOverflowX || hasOverflowX;
+        result.hasOverflowY = result.hasOverflowY || hasOverflowY;
+        if (
+          hasOverflowX &&
+          ((dx < 0 && current.scrollLeft > 0) ||
+            (dx > 0 && current.scrollLeft + current.clientWidth < current.scrollWidth - 1))
+        ) {
+          result.x = true;
+        }
+        if (
+          hasOverflowY &&
+          ((dy < 0 && current.scrollTop > 0) ||
+            (dy > 0 && current.scrollTop + current.clientHeight < current.scrollHeight - 1))
+        ) {
+          result.y = true;
+        }
+        if (current === root) break;
+        var parent = current.assignedSlot || current.parentElement || current.parentNode;
+        if (parent && parent.nodeType === 11 && parent.host) parent = parent.host;
+        current = parent;
+      } else if (current === root) {
+        break;
+      } else {
+        current = current.host || current.parentNode;
+      }
+    }
+    return result;
+  }
+
+  function shouldLetPrototypeScroll(target, root, dx, dy) {
+    var scroll = canScrollInDirection(target, root, dx, dy);
+    var vertical = Math.abs(dy) >= Math.abs(dx);
+    if ((vertical && scroll.y) || (!vertical && scroll.x)) {
+      lastInnerScrollAt = performance.now();
+      return true;
+    }
+    if (
+      performance.now() - lastInnerScrollAt < 220 &&
+      ((vertical && scroll.hasOverflowY) || (!vertical && scroll.hasOverflowX))
+    ) {
+      return true;
+    }
+    return false;
+  }
+
+  function setLocalizedText(element, text) {
+    if (!element) return;
+    (element.querySelector(".i18n-label") || element).textContent = text;
+  }
+
+  function setStableLabel(element, enText, jaText, initialText) {
+    if (!element) return;
+    var stable = element.querySelector(".i18n-stable");
+    if (stable) {
+      setLocalizedText(stable, initialText);
+      return;
+    }
+    stable = node("span", "i18n-stable");
+    stable.setAttribute("data-en", enText);
+    stable.setAttribute("data-ja", jaText);
+    var label = node("span", "i18n-label", initialText);
+    stable.appendChild(label);
+    element.textContent = "";
+    element.appendChild(stable);
+  }
+
+  function initStableI18nWidths() {
+    document
+      .querySelectorAll(".topbar [data-i18n], .live-bar [data-i18n], .panel .seg [data-i18n], .filmstrip .pane-head [data-i18n]")
+      .forEach(function (element) {
+        var key = element.getAttribute("data-i18n");
+        if (el.motionFreeze && el.motionFreeze.contains(element)) {
+          setStableLabel(element, STRINGS.en.resume, STRINGS.ja.freeze, STRINGS.en.freeze);
+        } else {
+          setStableLabel(element, STRINGS.en[key] || element.textContent, STRINGS.ja[key] || element.textContent, STRINGS.en[key] || element.textContent);
+        }
+      });
+    setStableLabel(
+      el.modeBadge,
+      STATIC ? STRINGS.en.modeStatic : STRINGS.en.modeServer,
+      STATIC ? STRINGS.ja.modeStatic : STRINGS.ja.modeServer,
+      STATIC ? STRINGS.en.modeStatic : STRINGS.en.modeServer
+    );
   }
 
   function currentScreen() {
@@ -372,7 +503,7 @@
     TOOL_HINTS = toolHintsFor(state.lang);
     document.documentElement.lang = state.lang;
     document.querySelectorAll("[data-i18n]").forEach(function (element) {
-      element.textContent = t(element.getAttribute("data-i18n"));
+      setLocalizedText(element, t(element.getAttribute("data-i18n")));
     });
     document.querySelectorAll("[data-i18n-title]").forEach(function (element) {
       element.title = t(element.getAttribute("data-i18n-title"));
@@ -387,7 +518,7 @@
       var kind = element.getAttribute("data-kbd");
       element.textContent = kind === "paste" ? KBD_PASTE : kind === "save" ? KBD_SAVE : element.textContent;
     });
-    el.modeBadge.textContent = STATIC ? t("modeStatic") : t("modeServer");
+    setLocalizedText(el.modeBadge, STATIC ? t("modeStatic") : t("modeServer"));
     if (el.langToggle) {
       el.langToggle.querySelectorAll("[data-lang]").forEach(function (button) {
         var active = button.getAttribute("data-lang") === state.lang;
@@ -839,7 +970,7 @@
       if (label) {
         var key = state.motionPaused ? "resume" : "freeze";
         label.setAttribute("data-i18n", key);
-        label.textContent = t(key);
+        setLocalizedText(label, t(key));
       }
     }
     el.stage.classList.toggle("frozen", state.motionPaused && isLiveScreen(currentScreen()));
@@ -992,13 +1123,25 @@
           }
         });
         doc.addEventListener("wheel", function (event) {
-          if (!event.ctrlKey && !event.metaKey) return;
+          if (event.ctrlKey || event.metaKey) {
+            event.preventDefault();
+            var frameRect = el.liveFrame.getBoundingClientRect();
+            var viewportRect = el.viewport.getBoundingClientRect();
+            var amount = clamp(event.deltaY, -100, 100);
+            var factor = Math.exp(-amount * (event.ctrlKey ? 0.01 : 0.004));
+            zoomTo(state.zoom * factor, frameRect.left - viewportRect.left + event.clientX * state.zoom, frameRect.top - viewportRect.top + event.clientY * state.zoom);
+            return;
+          }
+          var delta = normalizeWheelDelta(event);
+          if (state.space || state.tool === "pan") {
+            event.preventDefault();
+            panCanvasByWheel(delta.dx, delta.dy, event.shiftKey);
+            return;
+          }
+          var root = doc.scrollingElement || doc.documentElement || doc.body;
+          if (shouldLetPrototypeScroll(event.target, root, delta.dx, delta.dy)) return;
           event.preventDefault();
-          var frameRect = el.liveFrame.getBoundingClientRect();
-          var viewportRect = el.viewport.getBoundingClientRect();
-          var amount = clamp(event.deltaY, -100, 100);
-          var factor = Math.exp(-amount * (event.ctrlKey ? 0.01 : 0.004));
-          zoomTo(state.zoom * factor, frameRect.left - viewportRect.left + event.clientX * state.zoom, frameRect.top - viewportRect.top + event.clientY * state.zoom);
+          panCanvasByWheel(delta.dx, delta.dy, event.shiftKey);
         }, { passive: false });
       }
       if (doc && !doc.__uiFixerMotionBound) {
@@ -1793,37 +1936,32 @@
     function (e) {
       var screen = currentScreen();
       if (!screen) return;
-      var liveInteractive = (screen.kind === "html" || screen.kind === "url") && state.liveMode === "interact";
-      if (liveInteractive && !e.ctrlKey && !e.metaKey && !state.space && state.tool !== "pan") return;
-      e.preventDefault();
-      var dx = e.deltaX;
-      var dy = e.deltaY;
-      if (e.deltaMode === 1) {
-        dx *= 16;
-        dy *= 16;
-      } else if (e.deltaMode === 2) {
-        var vh = el.viewport.clientHeight || 600;
-        dx *= vh;
-        dy *= vh;
-      }
+      var delta = normalizeWheelDelta(e);
       if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
         var r = el.viewport.getBoundingClientRect();
-        var clamped = clamp(dy, -100, 100);
+        var clamped = clamp(delta.dy, -100, 100);
         var factor = Math.exp(-clamped * (e.ctrlKey ? 0.01 : 0.004));
         zoomTo(state.zoom * factor, e.clientX - r.left, e.clientY - r.top);
         return;
       }
-      if (dx === 0 && e.shiftKey) {
-        dx = dy;
-        dy = 0;
+      var liveInteractive = (screen.kind === "html" || screen.kind === "url") && state.liveMode === "interact";
+      if (
+        !liveInteractive ||
+        state.space ||
+        state.tool === "pan" ||
+        !(el.liveFrame && (e.target === el.liveFrame || el.liveFrame.contains(e.target)))
+      ) {
+        e.preventDefault();
+        panCanvasByWheel(delta.dx, delta.dy, e.shiftKey);
+        return;
       }
-      state.panX -= dx;
-      state.panY -= dy;
-      if (state.hoverElement) {
-        state.hoverElement = null;
-        el.hoverTag.hidden = true;
-      }
-      applyTransform();
+      var wheelTarget = (e.composedPath && e.composedPath()[0]) || e.target;
+      var doc = el.liveFrame.contentDocument;
+      var root = (doc && (doc.scrollingElement || doc.documentElement)) || el.liveFrame;
+      if (shouldLetPrototypeScroll(wheelTarget, root, delta.dx, delta.dy)) return;
+      e.preventDefault();
+      panCanvasByWheel(delta.dx, delta.dy, e.shiftKey);
     },
     { passive: false }
   );
@@ -2624,6 +2762,7 @@
   function boot(screens, session) {
     state.screens = screens;
     state.currentId = screens.length ? screens[0].id : null;
+    initStableI18nWidths();
     var savedLanguage = storageGet("ui-fixer:lang");
     var initialLanguage = CONFIG.langExplicit ? CONFIG.lang : savedLanguage === "ja" ? "ja" : "en";
     var restored = loadAnnotations(session);
