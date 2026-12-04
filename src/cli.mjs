@@ -1282,14 +1282,18 @@ async function proxyRequest(request, incoming, upstream, previewOrigins, studioO
  */
 export function parseRequestHead(text) {
   const lines = text.split("\r\n");
+  // Control bytes (bare CR, bare LF, NUL, ...) never reach the upstream; HTAB is allowed in values.
+  if (/[\x00-\x1f\x7f]/.test(lines[0] || "")) return null;
   const first = /^([A-Z]+) (\S+) (HTTP\/1\.[01])$/.exec(lines[0] || "");
   if (!first) return null;
   /** @type {Array<[string, string]>} */
   const headers = [];
   for (const line of lines.slice(1)) {
+    // obs-fold (RFC 9112 5.2) and any CTL other than HTAB make the whole head invalid.
+    if (/^[ \t]/.test(line) || /[\x00-\x08\x0a-\x1f\x7f]/.test(line)) return null;
     const colon = line.indexOf(":");
     if (colon <= 0) return null;
-    const name = line.slice(0, colon).trim();
+    const name = line.slice(0, colon);
     if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name)) return null;
     headers.push([name, line.slice(colon + 1).trim()]);
   }
@@ -1312,16 +1316,19 @@ function isWebSocketUpgrade(head) {
 
 /**
  * Builds the request head sent upstream: path, query and Sec-WebSocket-* headers are preserved;
- * Host and Origin are rewritten to the upstream loopback origin; the CSRF header never leaves.
+ * Host is rewritten to the upstream loopback host, and Origin is rewritten to the upstream origin
+ * only when it is one of the preview origins (like proxyRequest). Any other Origin is forwarded
+ * unchanged, so the upstream's own Origin check still sees it; the CSRF header never leaves.
  * @param {RawHead} head
  * @param {URL} upstream
+ * @param {string[]} [previewOrigins]
  */
-export function rewriteUpgradeHead(head, upstream) {
+export function rewriteUpgradeHead(head, upstream, previewOrigins = []) {
   const lines = [`GET ${head.target} HTTP/1.1`, `Host: ${upstream.host}`];
   for (const [name, value] of head.headers) {
     const lower = name.toLowerCase();
     if (lower === "host" || lower === "x-ui-fixer-token" || lower === "proxy-authorization") continue;
-    if (lower === "origin") {
+    if (lower === "origin" && previewOrigins.includes(value)) {
       lines.push(`Origin: ${upstream.origin}`);
       continue;
     }
@@ -1791,6 +1798,11 @@ export async function startServer(input) {
     if (head.headers.filter(([name]) => name.toLowerCase() === "host").length !== 1) return rejectRaw(client, 400, "exactly one Host header required");
     const host = (headerValue(head, "host") || "").toLowerCase();
     if (!loopbackHosts(previewPort).includes(host)) return rejectRaw(client, 403, "bad host");
+    // Never launder a foreign Origin into the upstream origin: browsers send Origin on every
+    // WebSocket handshake, so only the preview origin (or a non-browser client without one) passes.
+    const origins = head.headers.filter(([name]) => name.toLowerCase() === "origin").map(([, value]) => value);
+    if (origins.length > 1) return rejectRaw(client, 400, "duplicate origin");
+    if (origins.length === 1 && !previewOrigins().includes(origins[0])) return rejectRaw(client, 403, "bad origin");
     if (!upstream) return rejectRaw(client, 404, "no --url upstream to relay to");
     if (head.method !== "GET") return rejectRaw(client, 400, "websocket upgrades must use GET");
     if (!head.target.startsWith("/") || head.target.startsWith("//") || head.target.startsWith("/\\") || head.target.startsWith("/__ui-fixer")) {
@@ -1807,7 +1819,7 @@ export async function startServer(input) {
     let connected = false;
     upstreamSocket.once(upstream.protocol === "https:" ? "secureConnect" : "connect", () => {
       connected = true;
-      upstreamSocket.write(rewriteUpgradeHead(head, upstream));
+      upstreamSocket.write(rewriteUpgradeHead(head, upstream, previewOrigins()));
       if (rest.length) upstreamSocket.write(rest);
       client.pipe(upstreamSocket);
       upstreamSocket.pipe(client);
@@ -1840,7 +1852,10 @@ export async function startServer(input) {
       client.off("data", onData);
       client.pause();
       const head = parseRequestHead(buffered.subarray(0, end).toString("latin1"));
-      if (head && isWebSocketUpgrade(head)) {
+      // A malformed head (bare CR/LF, NUL, obs-fold, bad header name) is refused here, before it
+      // can reach the WebSocket relay or the internal preview server.
+      if (!head) return rejectRaw(client, 400, "malformed request head");
+      if (isWebSocketUpgrade(head)) {
         relayUpgrade(client, head, buffered.subarray(end + 4));
         return;
       }

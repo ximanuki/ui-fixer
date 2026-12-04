@@ -127,7 +127,7 @@ Studio（ツールバー・注釈一覧・書き出し）とプレビューの i
 - **操作 (`I`)** でタブ切替やドロワー開閉を行い、**注釈 (`A`)** に切り替えてライブ DOM 要素や範囲へマークを付けます。
 - **Desktop / Tablet / Mobile** のプリセット切替と **Route** 欄から、プロキシ内の各画面へ移動できます。
 - ライブ画面の要素注釈には、画面上の座標に加えて DOM から取得した CSS セレクタが自動で含まれます。
-- Vite や Next.js などの HMR 用 WebSocket は、パス・クエリ・サブプロトコルを保ったまま、ループバックの開発サーバーへ中継します（`Host` と `Origin` は開発サーバーのものに書き換えます）。
+- Vite や Next.js などの HMR 用 WebSocket は、パス・クエリ・サブプロトコルを保ったまま、ループバックの開発サーバーへ中継します。`Host` は開発サーバーのものに書き換えます。`Origin` を開発サーバーのオリジンに書き換えるのは、プレビューのオリジン（`http://127.0.0.1:<previewPort>` または `http://localhost:<previewPort>`）から来た場合だけです。ほかの `Origin` を持つハンドシェイクは `403`、`Origin` ヘッダーが重複しているものや不正なヘッダー（単独の CR・LF、NUL、行頭の空白による継続行）を含むものは `400` で拒否し、開発サーバーへは接続しません。
 - アプリ内の `pushState` / `replaceState` / `popstate` による画面遷移は、Route 欄へ自動で反映されます。
 
 ### モーション確認の手順
@@ -238,7 +238,7 @@ iOS、iPadOS、Android のスマートフォンおよびタブレットで、**�
 
 - Studio とプレビューのサーバーは、どちらも `127.0.0.1` のみで待ち受けます。両者はポートが異なる**別オリジン**のため、確認中のページや開発サーバーのスクリプトは、Studio の DOM、`window.__UI_FIXER__`、CSRF トークン、Studio の応答のいずれも読めません。
 - Studio は自分の `Host` 宛ての要求にだけ応答します（DNS リバインディング対策）。別オリジンからのサブリソース読み込みは `Sec-Fetch-Site` で拒否し、すべての応答に `Cross-Origin-Resource-Policy: same-origin` を付けます。CSP では埋め込めるフレームをプレビューのオリジンに限り（`frame-src`）、Studio 自体は埋め込ませません（`frame-ancestors 'none'`）。
-- 起動ごとにランダムな CSRF トークンを生成し、`X-UI-Fixer-Token` ヘッダーで検証します。状態を変える要求には、さらに Studio の `Origin` と `Sec-Fetch-Site: same-origin` を求めます。トークンは起動直後に `window.__UI_FIXER__` から削除し、プレビューのオリジンへは一切渡しません。転送リクエストからも `X-UI-Fixer-Token` を取り除きます。
+- 起動ごとにランダムな CSRF トークンを生成します。状態を変える Studio への `POST` は、`X-UI-Fixer-Token` ヘッダーでこのトークンを送らないと `403` で拒否します。要求に `Origin` や `Sec-Fetch-Site` ヘッダーが付いている場合は、Studio 以外の `Origin` と `same-origin` 以外の `Sec-Fetch-Site` も `403` で拒否します。これらのヘッダーが無い要求（ブラウザ以外のクライアント）は、トークンだけで検証します。トークンは起動直後に `window.__UI_FIXER__` から削除し、プレビューのオリジンへは一切渡しません。転送リクエストからも `X-UI-Fixer-Token` を取り除きます。
 - プレビューのオリジンが返すのは、ローカル HTML、ループバックへのプロキシ、ブリッジスクリプトだけです。開発サーバーの `X-Frame-Options` と `frame-ancestors` は、Studio からだけ埋め込める設定に置き換え、ブリッジはページ自身の CSP に合わせて（nonce も考慮して）差し込みます。
 - Studio とブリッジは、送信先オリジンを固定した `postMessage` だけでやり取りし、双方で `event.source` と `event.origin` を確認します。ライブ画面の iframe は `sandbox="allow-scripts allow-same-origin allow-forms allow-popups"`、`--build-static` の srcdoc は `sandbox="allow-scripts"` のみです。
 - ライブ開発サーバーのプロキシ先は `localhost` / `127.0.0.1` / `::1` に限定し、ループバック外へのリダイレクトを拒否します。WebSocket の中継先も、指定したループバックの開発サーバーに限ります。

@@ -1428,10 +1428,97 @@ describe("WebSocket HMR relay", () => {
   test("parses and rewrites upgrade heads", () => {
     const head = parseRequestHead("GET /hmr?t=1 HTTP/1.1\r\nHost: 127.0.0.1:9\r\nOrigin: http://127.0.0.1:9\r\nX-UI-Fixer-Token: t\r\nSec-WebSocket-Protocol: vite-hmr");
     expect(head?.target).toBe("/hmr?t=1");
-    const rewritten = rewriteUpgradeHead(head!, new URL("http://localhost:5173"));
+    const rewritten = rewriteUpgradeHead(head!, new URL("http://localhost:5173"), ["http://127.0.0.1:9", "http://localhost:9"]);
     expect(rewritten).toBe("GET /hmr?t=1 HTTP/1.1\r\nHost: localhost:5173\r\nOrigin: http://localhost:5173\r\nSec-WebSocket-Protocol: vite-hmr\r\n\r\n");
+    // Only a preview origin is rewritten; a foreign Origin is never laundered into the upstream origin.
+    const foreign = parseRequestHead("GET /hmr HTTP/1.1\r\nHost: 127.0.0.1:9\r\nOrigin: https://evil.example");
+    expect(rewriteUpgradeHead(foreign!, new URL("http://localhost:5173"), ["http://127.0.0.1:9", "http://localhost:9"])).toContain("\r\nOrigin: https://evil.example\r\n");
+    expect(rewriteUpgradeHead(head!, new URL("http://localhost:5173"))).toContain("\r\nOrigin: http://127.0.0.1:9\r\n");
     expect(parseRequestHead("garbage")).toBeNull();
     expect(parseRequestHead("GET / HTTP/1.1\r\nbad header")).toBeNull();
+    // Bare LF, bare CR, NUL and obs-fold are malformed heads.
+    expect(parseRequestHead("GET / HTTP/1.1\r\nHost: a\nX-Evil: 1")).toBeNull();
+    expect(parseRequestHead("GET / HTTP/1.1\r\nHost: a\rX-Evil: 1")).toBeNull();
+    expect(parseRequestHead("GET / HTTP/1.1\r\nHost: a\0b")).toBeNull();
+    expect(parseRequestHead("GET / HTTP/1.1\r\nX-A: 1\r\n Host: evil")).toBeNull();
+    expect(parseRequestHead("GET / HTTP/1.1\r\nHost : a")).toBeNull();
+    expect(parseRequestHead("GET / HTTP/1.1\r\nX-Tab: a\tb")?.headers).toEqual([["X-Tab", "a\tb"]]);
+  });
+
+  test("refuses foreign or duplicate Origins and malformed heads without dialing the upstream", async () => {
+    const upstream = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(request, bunServer) {
+        const data = { path: new URL(request.url).pathname + new URL(request.url).search, origin: request.headers.get("origin"), protocol: request.headers.get("sec-websocket-protocol") };
+        const protocol = request.headers.get("sec-websocket-protocol");
+        const upgraded = protocol
+          ? bunServer.upgrade(request, { data, headers: { "Sec-WebSocket-Protocol": protocol.split(",")[0].trim() } })
+          : bunServer.upgrade(request, { data });
+        return upgraded ? undefined : new Response("plain");
+      },
+      websocket: {
+        open(ws) {
+          ws.send(JSON.stringify(ws.data));
+        },
+        message() {},
+      },
+    });
+    // A counting TCP pass-through in front of the upstream: every dial the relay makes is visible.
+    const { createServer: createTcpServer, connect: tcpConnect } = await import("node:net");
+    let dials = 0;
+    const tcpSockets = new Set<import("node:net").Socket>();
+    const counter = createTcpServer((socket) => {
+      dials++;
+      const inner = tcpConnect(upstream.port, "127.0.0.1");
+      for (const s of [socket, inner]) {
+        tcpSockets.add(s);
+        s.on("close", () => tcpSockets.delete(s));
+        s.on("error", () => s.destroy());
+      }
+      socket.pipe(inner).pipe(socket);
+    });
+    await new Promise<void>((resolve) => counter.listen(0, "127.0.0.1", resolve));
+    const counterPort = (counter.address() as import("node:net").AddressInfo).port;
+    const relay = await startServer({
+      ...parseArgs(["--url", `http://localhost:${counterPort}/`, "--out", join(root, "ws-origin-session"), "--no-open"]),
+      port: 0,
+    });
+    const p = relay.previewPort;
+    try {
+      const refused: Array<[string, Record<string, string>, string]> = [
+        ["foreign origin", { Origin: "https://evil.example" }, "403"],
+        ["foreign loopback port (Studio)", { Origin: `http://127.0.0.1:${relay.port}` }, "403"],
+        ["foreign loopback port (other)", { Origin: `http://localhost:${counterPort}` }, "403"],
+        ["opaque origin", { Origin: "null" }, "403"],
+        ["duplicate origin", { Origin: relay.previewOrigin, "X-Pad": `1\r\nOrigin: https://evil.example` }, "400"],
+        ["duplicate identical origin", { Origin: relay.previewOrigin, "X-Pad": `1\r\nOrigin: ${relay.previewOrigin}` }, "400"],
+        ["bare LF", { Origin: relay.previewOrigin, "X-Pad": "a\nOrigin: https://evil.example" }, "400"],
+        ["bare CR", { Origin: relay.previewOrigin, "X-Pad": "a\rOrigin: https://evil.example" }, "400"],
+        ["NUL", { Origin: relay.previewOrigin, "X-Pad": "a\0b" }, "400"],
+        ["obs-fold", { Origin: relay.previewOrigin, "X-Pad": `1\r\n Host: 127.0.0.1:${p}` }, "400"],
+      ];
+      for (const [label, headers, status] of refused) {
+        const result = await wsHandshake(p, "/_next/webpack-hmr?x=1", headers);
+        expect(`${label}: ${result.head.split("\r\n")[0]}`).toBe(`${label}: HTTP/1.1 ${status} ${status === "403" ? "Forbidden" : "Bad Request"}`);
+        expect(result.frames).toEqual([]);
+      }
+      expect(dials).toBe(0);
+
+      // Both preview origins still upgrade, keep query and protocol, and are rewritten to the upstream origin.
+      for (const origin of [`http://127.0.0.1:${p}`, `http://localhost:${p}`]) {
+        const ok = await wsHandshake(p, "/?token=abc&x=1", { Origin: origin, "Sec-WebSocket-Protocol": "vite-hmr" });
+        expect(ok.head.startsWith("HTTP/1.1 101")).toBe(true);
+        expect(ok.head.toLowerCase()).toContain("sec-websocket-protocol: vite-hmr");
+        expect(JSON.parse(ok.frames[0])).toEqual({ path: "/?token=abc&x=1", origin: `http://localhost:${counterPort}`, protocol: "vite-hmr" });
+      }
+      expect(dials).toBe(2);
+    } finally {
+      await relay.stop();
+      for (const s of tcpSockets) s.destroy();
+      counter.close();
+      upstream.stop(true);
+    }
   });
 
   test("relays Vite / Next.js HMR upgrades to the loopback upstream only", async () => {

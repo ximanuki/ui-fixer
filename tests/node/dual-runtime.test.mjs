@@ -143,7 +143,7 @@ function wsHandshake(port, path, headers, message) {
  * via a node:net front (Bun's node:http cannot write to upgraded sockets, so this works on both).
  */
 async function startUpstream() {
-  const seen = { posts: [] };
+  const seen = { posts: [], connections: 0 };
   const http = createServer((req, res) => {
     if (req.url === "/page") {
       res.writeHead(200, {
@@ -170,6 +170,7 @@ async function startUpstream() {
   const httpPort = http.address().port;
   const sockets = new Set();
   const front = createNetServer((socket) => {
+    seen.connections++;
     sockets.add(socket);
     socket.on("close", () => sockets.delete(socket));
     socket.on("error", () => socket.destroy());
@@ -462,6 +463,48 @@ describe("--url proxy and WebSocket HMR relay", () => {
     assert.match((await wsHandshake(relay.previewPort, "//evil.example/x", {})).head, /^HTTP\/1\.1 400/);
     assert.doesNotMatch((await wsHandshake(relay.port, "/", {})).head, /^HTTP\/1\.1 101/);
     assert.match((await wsHandshake(studio.previewPort, "/", {})).head, /^HTTP\/1\.1 404/);
+  });
+
+  test("refuses foreign or duplicate Origins and malformed heads without dialing the upstream", async () => {
+    const p = relay.previewPort;
+    const refused = [
+      ["foreign origin", { Origin: "https://evil.example" }, 403],
+      ["foreign loopback port (Studio)", { Origin: `http://127.0.0.1:${relay.port}` }, 403],
+      ["foreign loopback port (upstream)", { Origin: `http://localhost:${upstream.port}` }, 403],
+      ["opaque origin", { Origin: "null" }, 403],
+      ["duplicate origin", { Origin: relay.previewOrigin, "X-Pad": "1\r\nOrigin: https://evil.example" }, 400],
+      ["duplicate identical origin", { Origin: relay.previewOrigin, "X-Pad": `1\r\nOrigin: ${relay.previewOrigin}` }, 400],
+      ["bare LF", { Origin: relay.previewOrigin, "X-Pad": "a\nOrigin: https://evil.example" }, 400],
+      ["bare CR", { Origin: relay.previewOrigin, "X-Pad": "a\rOrigin: https://evil.example" }, 400],
+      ["NUL", { Origin: relay.previewOrigin, "X-Pad": "a\0b" }, 400],
+      ["obs-fold", { Origin: relay.previewOrigin, "X-Pad": `1\r\n Host: 127.0.0.1:${p}` }, 400],
+    ];
+    const before = upstream.seen.connections;
+    for (const [label, headers, status] of refused) {
+      const result = await wsHandshake(p, "/_next/webpack-hmr?x=1", headers);
+      assert.match(result.head, new RegExp(`^HTTP/1\\.1 ${status} `), label);
+      assert.deepEqual(result.frames, [], label);
+    }
+    assert.equal(upstream.seen.connections - before, 0, "the relay must not dial the upstream for refused handshakes");
+
+    for (const origin of [`http://127.0.0.1:${p}`, `http://localhost:${p}`]) {
+      const ok = await wsHandshake(p, "/?token=abc&x=1", { Origin: origin, "Sec-WebSocket-Protocol": "vite-hmr" });
+      assert.match(ok.head, /^HTTP\/1\.1 101/, origin);
+      assert.match(ok.head, /Sec-WebSocket-Protocol: vite-hmr/i);
+      assert.deepEqual(JSON.parse(ok.frames[0]), { path: "/?token=abc&x=1", host: `localhost:${upstream.port}`, origin: `http://localhost:${upstream.port}`, protocol: "vite-hmr", token: null });
+    }
+    assert.equal(upstream.seen.connections - before, 2);
+  });
+
+  test("parseRequestHead rejects bare CR / LF, NUL and obs-fold; rewriteUpgradeHead keeps foreign Origins", () => {
+    for (const bad of ["GET / HTTP/1.1\r\nHost: a\nX: 1", "GET / HTTP/1.1\r\nHost: a\rX: 1", "GET / HTTP/1.1\r\nHost: a\0b", "GET / HTTP/1.1\r\nX: 1\r\n Host: evil", "GET / HTTP/1.1\r\nHost : a"]) {
+      assert.equal(cli.parseRequestHead(bad), null, JSON.stringify(bad));
+    }
+    const head = cli.parseRequestHead("GET /hmr HTTP/1.1\r\nHost: 127.0.0.1:9\r\nOrigin: https://evil.example");
+    const previews = ["http://127.0.0.1:9", "http://localhost:9"];
+    assert.ok(cli.rewriteUpgradeHead(head, new URL("http://localhost:5173"), previews).includes("\r\nOrigin: https://evil.example\r\n"));
+    const preview = cli.parseRequestHead("GET /hmr HTTP/1.1\r\nHost: 127.0.0.1:9\r\nOrigin: http://localhost:9");
+    assert.ok(cli.rewriteUpgradeHead(preview, new URL("http://localhost:5173"), previews).includes("\r\nOrigin: http://localhost:5173\r\n"));
   });
 
   test("non-loopback upstreams are refused", async () => {
