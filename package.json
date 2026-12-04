@@ -2,7 +2,7 @@
   "name": "ui-fixer",
   "version": "0.1.0",
   "license": "MIT",
-  "description": "Zero-dependency local screenshot annotation studio that exports structured UI fix instructions for AI coding agents.",
+  "description": "Zero-dependency local visual feedback studio for screenshots, live HTML/localhost apps, and UI motion review — exports structured fix prompts for AI coding agents.",
   "repository": {
     "type": "git",
     "url": "https://github.com/ximanuki/ui-fixer.git"
@@ -19,7 +19,10 @@
     "ai-coding",
     "playwright",
     "bun",
-    "cli"
+    "cli",
+    "live-preview",
+    "motion-review",
+    "design-review"
   ],
   "engines": {
     "bun": ">=1.1.0"
