@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/hero-ogp.png" alt="UI Fixer — ライブ UI への注釈・モーション途中停止・構造化プロンプト出力" width="100%" />
+<img src="docs/hero-ja.png" alt="UI Fixer — ライブ UI への注釈・モーション途中停止・構造化プロンプト出力" width="100%" />
 
 # UI Fixer
 
@@ -45,7 +45,7 @@
 ## 3 ステップのワークフロー
 
 <p align="center">
-  <img src="docs/workflow-3steps.png" alt="3 ステップ導入フロー: 01 操作・スロー再生、02 Fキーで停止して注釈、03 構造化プロンプトを出力" width="100%" />
+  <img src="docs/workflow-3steps-ja.png" alt="3 ステップ導入フロー: 01 操作・スロー再生、02 Fキーで停止して注釈、03 構造化プロンプトを出力" width="100%" />
 </p>
 
 ## テキスト指示との違い
@@ -59,7 +59,7 @@
 ## 主な機能
 
 <p align="center">
-  <img src="docs/features-bento.png" alt="UI Fixer の主要機能: 静止画 4 ツール、ライブ HTML & localhost プロキシ、モーション確認 & イージング取得、日英切替 0.0px & モバイル対応" width="100%" />
+  <img src="docs/features-bento-ja.png" alt="UI Fixer の主要機能: 静止画 4 ツール、ライブ HTML & localhost プロキシ、モーション確認 & イージング取得、日英切替 0.0px & モバイル対応" width="100%" />
 </p>
 
 - **静止画向け 4 種類の注釈ツールと要素吸着**: 要素吸着スマート選択（`V`）、ピン（`P`）、自由矩形（`R`）、1:1 正方形（`S`）を使い分けられます。意図タグと修正コメントを付けて、取り消し・やり直ししながら、Markdown / JSON・注釈入り PNG・注釈ごとのクロップを出力します。
