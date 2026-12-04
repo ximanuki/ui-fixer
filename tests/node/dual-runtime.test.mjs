@@ -10,11 +10,12 @@ import { connect, createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
+import { pathToFileURL } from "node:url";
 import { deflateSync, gunzipSync } from "node:zlib";
 
 const REPO = join(import.meta.dirname, "..", "..");
 const CLI = join(REPO, "src", "cli.mjs");
-const cli = await import(CLI);
+const cli = await import(pathToFileURL(CLI).href);
 const require = createRequire(import.meta.url);
 const Format = require("../../public/format.js");
 
