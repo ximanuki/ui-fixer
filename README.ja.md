@@ -4,12 +4,13 @@
 
 # UI Fixer
 
-**スクリーンショット、HTML プロトタイプ、`localhost` アプリ、UI モーション確認を一つにまとめたローカル注釈スタジオ。**<br />
-ライブ DOM 要素や静止画の修正箇所を正確にマークし、トランジションの途中フレームを止めて、Claude Code / Codex / Antigravity / Cursor / OpenCode Go 向けの構造化 Markdown・JSON・注釈入り画像・範囲クロップを出力します。
+**UI・Web・スライド・PDF・文言の修正指示を、画面上で作るローカル注釈スタジオ。**<br />
+スクリーンショット、画像に書き出したスライドや PDF のページ、HTML プロトタイプ、起動中の `localhost` アプリ（動きの途中を含む）に注釈を付け、Claude Code / Codex / Antigravity / Cursor / OpenCode Go 向けの構造化 Markdown・JSON・注釈入り画像・範囲クロップを出力します。
 
 <p>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-2A7B67?style=flat-square&labelColor=0D1110" alt="MIT ライセンス" /></a>
-  <a href="https://bun.sh/"><img src="https://img.shields.io/badge/Runtime-Bun_%3E%3D_1.1-2A7B67?style=flat-square&labelColor=0D1110" alt="ランタイム: Bun 1.1 以上" /></a>
+  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node-%3E%3D_22.18-2A7B67?style=flat-square&labelColor=0D1110" alt="ランタイム: Node 22.18 以上" /></a>
+  <a href="https://bun.sh/"><img src="https://img.shields.io/badge/Bun-%3E%3D_1.1-2A7B67?style=flat-square&labelColor=0D1110" alt="ランタイム: Bun 1.1 以上" /></a>
   <img src="https://img.shields.io/badge/Dependencies-0-2A7B67?style=flat-square&labelColor=0D1110" alt="外部依存ゼロ" />
   <img src="https://img.shields.io/badge/Bind-127.0.0.1_only-2A7B67?style=flat-square&labelColor=0D1110" alt="待受: 127.0.0.1 限定" />
   <img src="https://img.shields.io/badge/Platform-macOS_%2F_Windows_%2F_Linux-2A7B67?style=flat-square&labelColor=0D1110" alt="対応 OS: macOS / Windows / Linux" />
@@ -63,19 +64,29 @@
 </p>
 
 - **静止画 3 ツール（V スマート・P 要素・ピン・R 範囲選択〔Shift で 1:1〕）と要素自動選択**: 要素を自動選択するスマート選択（`V`）、要素・ピン（`P`）、範囲選択（`R`）を使い分けられます。`V` と `R` のどちらでも、ドラッグ中に `Shift` を押すと範囲を 1:1 の正方形に固定できます。意図タグと修正コメントを付けて、取り消し・やり直ししながら、Markdown / JSON・注釈入り PNG・注釈ごとのクロップを出力します。
-- **HTML プロトタイプと `localhost` のライブプロキシ**: 静止画と同じ画面一覧でローカル HTML を開けるほか、開発サーバー（`--url http://localhost:3000`）を `/__ui-fixer__/` からプロキシ表示できます。**操作 (`I`)** と **注釈 (`A`)** を切り替え、Desktop / Tablet / Mobile の表示幅や Route 欄で画面を確認し、ライブ DOM の CSS セレクタを自動取得します。
+- **UI・Web・スライド・PDF・文言を一つのスタジオで**: アプリのスクリーンショット、PNG / JPEG に書き出したスライドや PDF のページ、言い回しを直したい文言の画面を、同じ手順で指摘できます。どの注釈にも実ピクセルと % の座標、意図タグが付くため、AI はどこを何のために直すかを取り違えません。
+- **HTML プロトタイプと `localhost` のライブプロキシ**: 静止画と同じ画面一覧でローカル HTML を開けるほか、開発サーバー（`--url http://localhost:3000`）を Studio とは別のプレビュー用オリジンでプロキシ表示します。Vite / Next.js の HMR 用 WebSocket も中継します。**操作 (`I`)** と **注釈 (`A`)** を切り替え、Desktop / Tablet / Mobile の表示幅や Route 欄で画面を確認し、ライブ DOM の CSS セレクタを自動取得します。
 - **アニメーション途中のモーション確認**: ライブ HTML や `localhost` 画面の再生速度を `1x` から `0.1x` まで落とし、`F` キーで動きをその場で停止できます。停止した瞬間の要素をクリックすると、CSS トランジション／アニメーションの時間・`cubic-bezier(...)`・停止位置が自動でポップオーバーと出力データへ記録されます。
 - **単一 HTML 書き出しとスマートフォン・タブレット対応**: `--build-static report.html` でサーバー不要の自己完結 HTML を生成でき、ローカルサーバーをネットワークに公開せず iOS / iPadOS / Android 実機で確認できます。縦画面・横画面のどちらにも追従し、2本指ピンチズームや Hand / Pan（`H`）で快適に操作できます。
-- **外部依存ゼロ・日英バイリンガル対応**: [Bun](https://bun.sh/) API のみで動作し、外部 npm 依存・テレメトリー・外部通信はありません。英語と日本語をレイアウト崩れなし（0.0px シフト）で切り替えられ（`--lang en` / `--lang ja`）、macOS の `Cmd` と Windows / Linux の `Ctrl` 表記も自動判定します。
+- **番号付きのレビューラウンド**: 書き出すたびに `<out>/rounds/round-NNN/` へ保存し、最新版は `<out>` 直下にも置きます。注釈番号は振り直しません。`#2` を消しても `#1` と `#3` はそのままで、次の注釈は `#4` になります。再読み込みやラウンドをまたいでも同じです。
+- **外部依存ゼロ・日英バイリンガル対応**: 純粋な ESM（`src/cli.mjs`）として **Node.js と Bun の両方**で動き、外部 npm 依存・テレメトリー・外部通信はありません。英語と日本語をレイアウト崩れなし（0.0px シフト）で切り替えられ（`--lang en` / `--lang ja`）、macOS の `Cmd` と Windows / Linux の `Ctrl` 表記も自動判定します。
 
 ## クイックスタート
 
-UI Fixer の実行には [Bun](https://bun.sh/)（`>= 1.1.0`。Bun の API を直接使うため Node.js 単体では動作せず、外部 npm 依存もゼロです）が必要です。
+UI Fixer は **Node.js `22.18.0` 以上**（`npx`）または **[Bun](https://bun.sh/) `1.1.0` 以上**（`bunx`）で動きます。外部 npm 依存のない単一の ESM の CLI なので、ビルドの手順はありません。
 
 スクリーンショットのフォルダを指定して、GitHub からそのまま起動できます。
 
 ```sh
+npx github:ximanuki/ui-fixer ./screenshots
 bunx github:ximanuki/ui-fixer ./screenshots
+```
+
+プロジェクトに一度入れておけば、`npx ui-fixer` でローカルの実行ファイル（`node_modules/.bin/ui-fixer`）を起動できます。UI Fixer は npm レジストリには公開していないため、名前だけで入れず、GitHub か `npm pack` で作った tarball から入れてください。
+
+```sh
+npm install --save-dev github:ximanuki/ui-fixer
+npx ui-fixer ./screenshots
 ```
 
 リポジトリをクローンして、同梱の 3 画面サンプル（ダッシュボード画像・ライブ HTML・モーション試作画面）をすぐ試すこともできます。
@@ -83,37 +94,41 @@ bunx github:ximanuki/ui-fixer ./screenshots
 ```sh
 git clone https://github.com/ximanuki/ui-fixer.git
 cd ui-fixer
-bun run src/cli.ts ./examples/demo
+node src/cli.mjs ./examples/demo     # Bun の場合: bun src/cli.mjs ./examples/demo
 ```
 
 HTML プロトタイプを直接開く、または起動中のローカル開発サーバーをプロキシする場合:
 
 ```sh
-bun run src/cli.ts ./prototype.html
-bun run src/cli.ts --url http://localhost:3000
+node src/cli.mjs ./prototype.html
+node src/cli.mjs --url http://localhost:3000
 ```
 
-起動時の言語指定、自動ブラウザ起動の抑止、保存先フォルダの変更、サーバー不要の単一 HTML 出力:
+起動時の言語指定、自動ブラウザ起動の抑止、保存先フォルダの変更、ポートの固定、サーバー不要の単一 HTML 出力:
 
 ```sh
-bun run src/cli.ts --dir ./screenshots --lang ja
-bun run src/cli.ts ./screenshots --lang en --out ./report --no-open
-bun run src/cli.ts --dir ./screenshots --build-static report.html
+node src/cli.mjs --dir ./screenshots --lang ja
+node src/cli.mjs ./screenshots --lang en --out ./report --no-open
+node src/cli.mjs --url http://localhost:5173 --port 4600 --preview-port 4601
+node src/cli.mjs --dir ./screenshots --build-static report.html
 ```
 
 - **macOS / Windows / Linux** に対応し、OS に合わせて `Cmd` / `Ctrl` 表記やトラックパッド・マウス操作を自動調整します。
-- セキュリティのためサーバーは **`127.0.0.1` のみ**で待ち受け、対話型ターミナルではブラウザーを自動で開きます。
+- サーバーは **`127.0.0.1` のみ**で待ち受けます。Studio とプレビューはそれぞれ別のループバックのポートを使います（`--port` / `--preview-port` を指定しなければ空いているポートを自動で選びます）。対話型ターミナルではブラウザーを自動で開きます。
 - `--build-static` で出力した HTML は `file://` でもローカル動作し、静的モードの作業データはブラウザー内に保存され、必要なタイミングでファイル出力できます。
+- 古い Node.js で起動した場合は、スタックトレースではなく必要なバージョンを示すメッセージで終了します。
 
 ## ライブ HTML とモーション確認
 
 ローカルの HTML ファイルは単体で開けるほか、画像と同じディレクトリに置けば画面一覧へまとめて表示できます。相対アセットは HTML ファイルのあるディレクトリ、または `--dir` で指定したディレクトリ内からのみ配信します。
 
-`--url http://localhost:3000` で開発サーバーを繋ぐと、Studio が `/__ui-fixer__/` で開きます。
+Studio（ツールバー・注釈一覧・書き出し）とプレビューの iframe は、**別々のループバックのオリジン**で動きます。`--url http://localhost:3000` で開発サーバーを繋ぐと、プレビュー側のオリジンが開発サーバーを元のパスのままプロキシするため、絶対 URL、クライアント側のルーティング、HMR がそのまま動きます。
 
 - **操作 (`I`)** でタブ切替やドロワー開閉を行い、**注釈 (`A`)** に切り替えてライブ DOM 要素や範囲へマークを付けます。
 - **Desktop / Tablet / Mobile** のプリセット切替と **Route** 欄から、プロキシ内の各画面へ移動できます。
 - ライブ画面の要素注釈には、画面上の座標に加えて DOM から取得した CSS セレクタが自動で含まれます。
+- Vite や Next.js などの HMR 用 WebSocket は、パス・クエリ・サブプロトコルを保ったまま、ループバックの開発サーバーへ中継します（`Host` と `Origin` は開発サーバーのものに書き換えます）。
+- アプリ内の `pushState` / `replaceState` / `popstate` による画面遷移は、Route 欄へ自動で反映されます。
 
 ### モーション確認の手順
 
@@ -123,7 +138,7 @@ bun run src/cli.ts --dir ./screenshots --build-static report.html
 
 同梱の単体サンプルは [`examples/demo/02_motion_prototype.html`](examples/demo/02_motion_prototype.html) でそのまま試せます。
 
-セキュリティ上、プロキシ先として許可するのは `localhost`、`127.0.0.1`、`::1` のみに限定しています。別オリジンへのリダイレクトはブロックし、転送リクエストから `X-UI-Fixer-Token` を除去するとともに、Studio 初期化直後に `window.__UI_FIXER__` からトークンを削除するため、プレビュー iframe 内のスクリプトから参照できません。
+ホバー時の要素選択、クリックでの要素選択、モーションの操作、Route の同期は、すべて送信先オリジンを固定した `postMessage` で行います。相手はプレビュー側が各ページへ差し込む小さなブリッジスクリプト（`/__ui-fixer-bridge__.js`）です。Studio はフレーム内の DOM を直接触らず、プロトタイプ側のスクリプトも Studio へは届きません（[セキュリティとプライバシー](#セキュリティとプライバシー)を参照）。
 
 ## 出力プロンプト例
 
@@ -131,6 +146,7 @@ bun run src/cli.ts --dir ./screenshots --build-static report.html
 【UI Fixer 修正指示】
 対象: Product Dashboard & Motion Prototype
 作成: 2026-12-04T10:00:00.000Z
+ラウンド: 1
 注釈: 2 件 / 画面 2 枚
 座標: 画像の左上を原点とする実ピクセル [x, y, w, h] と、画像サイズに対する % [x, y, w, h]
 
@@ -201,18 +217,33 @@ iOS、iPadOS、Android のスマートフォンおよびタブレットで、**�
 
 ## セキュリティとプライバシー
 
-完全にローカル環境での利用を前提としており、`127.0.0.1` のみでの待ち受け、起動ごとの CSRF トークン検証、ループバック限定プロキシ、シンボリックリンクを含むパス境界チェックを備えています。
+完全にローカル環境での利用を前提としており、`127.0.0.1` のみでの待ち受け、確認するページを別オリジンに分ける構成、起動ごとの CSRF トークン検証、ループバック限定プロキシ、シンボリックリンクを含むパス境界チェックを備えています。
+
+```text
+ ブラウザーのタブ: Studio  http://127.0.0.1:<port>          （トークン・書き出し API・注釈）
+   CSP frame-src <プレビュー>; frame-ancestors 'none'; Host・Origin・Sec-Fetch-Site を検証
+   |
+   |  postMessage のみ（双方で送信先オリジンを固定。contentDocument は使わない）
+   v
+ iframe: プレビュー        http://127.0.0.1:<preview-port>  （ローカル HTML・プロキシ・ブリッジ）
+   sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+   |
+   |  HTTP プロキシと WebSocket（HMR）中継。ループバック限定
+   v
+ 開発サーバー              http://localhost:3000
+```
 
 <details>
 <summary>セキュリティとプライバシーの詳細仕様を見る</summary>
 
-- サーバーは `127.0.0.1` のみで待ち受けます。
-- 起動ごとにランダムな CSRF トークンを生成し、`X-UI-Fixer-Token` ヘッダーで検証します。
-- ライブ開発サーバーのプロキシ先は `localhost` / `127.0.0.1` / `::1` に限定し、ループバック外へのリダイレクトを拒否します。
-- プレビュー iframe を読み込む前に CSRF トークンを `window.__UI_FIXER__` から削除し、転送リクエストから `X-UI-Fixer-Token` を取り除きます。
-- リクエストごとに `Host` と `Origin` を検証します。
+- Studio とプレビューのサーバーは、どちらも `127.0.0.1` のみで待ち受けます。両者はポートが異なる**別オリジン**のため、確認中のページや開発サーバーのスクリプトは、Studio の DOM、`window.__UI_FIXER__`、CSRF トークン、Studio の応答のいずれも読めません。
+- Studio は自分の `Host` 宛ての要求にだけ応答します（DNS リバインディング対策）。別オリジンからのサブリソース読み込みは `Sec-Fetch-Site` で拒否し、すべての応答に `Cross-Origin-Resource-Policy: same-origin` を付けます。CSP では埋め込めるフレームをプレビューのオリジンに限り（`frame-src`）、Studio 自体は埋め込ませません（`frame-ancestors 'none'`）。
+- 起動ごとにランダムな CSRF トークンを生成し、`X-UI-Fixer-Token` ヘッダーで検証します。状態を変える要求には、さらに Studio の `Origin` と `Sec-Fetch-Site: same-origin` を求めます。トークンは起動直後に `window.__UI_FIXER__` から削除し、プレビューのオリジンへは一切渡しません。転送リクエストからも `X-UI-Fixer-Token` を取り除きます。
+- プレビューのオリジンが返すのは、ローカル HTML、ループバックへのプロキシ、ブリッジスクリプトだけです。開発サーバーの `X-Frame-Options` と `frame-ancestors` は、Studio からだけ埋め込める設定に置き換え、ブリッジはページ自身の CSP に合わせて（nonce も考慮して）差し込みます。
+- Studio とブリッジは、送信先オリジンを固定した `postMessage` だけでやり取りし、双方で `event.source` と `event.origin` を確認します。ライブ画面の iframe は `sandbox="allow-scripts allow-same-origin allow-forms allow-popups"`、`--build-static` の srcdoc は `sandbox="allow-scripts"` のみです。
+- ライブ開発サーバーのプロキシ先は `localhost` / `127.0.0.1` / `::1` に限定し、ループバック外へのリダイレクトを拒否します。WebSocket の中継先も、指定したループバックの開発サーバーに限ります。
 - ファイル操作ではパストラバーサルや外部へ抜けるシンボリックリンクを拒否し、書き込み先ではリンク先が存在しないシンボリックリンク（dangling symlink）も拒否します。
-- 画像アップロードの上限は 20 MB です。
+- 画像アップロードの上限は 20 MB、リクエスト本文の上限は 256 MiB です（超えると HTTP 413）。ラウンドの保存先もパス境界を確認し、`--out` の外を指す `rounds` のシンボリックリンクは拒否します。
 - 外部 npm 依存、テレメトリー、外部ネットワークへの通信はありません。プロキシ機能も明示的に指定されたループバック先のみへ接続します。
 
 </details>

@@ -1,6 +1,7 @@
 /*
  * UI Fixer: shared bilingual formatting for browser exports and the CLI.
- * Loaded as a classic script in the browser (window.UIFixerFormat) and with require() from Bun.
+ * Loaded as a classic script in the browser (window.UIFixerFormat) and with require() from Node or Bun
+ * (public/package.json keeps this directory CommonJS inside the ESM package).
  */
 (function (root) {
   "use strict";
@@ -58,7 +59,7 @@
 
   /*
    * input: { title, createdAt, lang, screens: [{id, name, width, height}], annotations: [...],
-   *          paths?: { annotated: {screenId: path}, crops: {annotationId: path} } }
+   *          round?: number, paths?: { annotated: {screenId: path}, crops: {annotationId: path} } }
    */
   function buildMarkdown(input) {
     var lang = input.lang === "ja" ? "ja" : "en";
@@ -68,6 +69,7 @@
       return a.n - b.n;
     });
     var paths = input.paths || { annotated: {}, crops: {} };
+    var hasRound = typeof input.round === "number" && isFinite(input.round) && input.round > 0;
     var byScreen = {};
     annotations.forEach(function (annotation) {
       (byScreen[annotation.screenId] = byScreen[annotation.screenId] || []).push(annotation);
@@ -80,12 +82,14 @@
       lines.push("【UI Fixer 修正指示】");
       lines.push("対象: " + (input.title || "UI Fixer"));
       lines.push("作成: " + (input.createdAt || new Date().toISOString()));
+      if (hasRound) lines.push("ラウンド: " + input.round);
       lines.push("注釈: " + annotations.length + " 件 / 画面 " + used.length + " 枚");
       lines.push("座標: 画像の左上を原点とする実ピクセル [x, y, w, h] と、画像サイズに対する % [x, y, w, h]");
     } else {
       lines.push("# UI Fixer Instructions");
       lines.push("Target: " + (input.title || "UI Fixer"));
       lines.push("Created: " + (input.createdAt || new Date().toISOString()));
+      if (hasRound) lines.push("Round: " + input.round);
       lines.push("Annotations: " + annotations.length + " across " + used.length + " screen(s)");
       lines.push("Coordinates: top-left image pixels [x, y, w, h] and % [x, y, w, h]");
     }

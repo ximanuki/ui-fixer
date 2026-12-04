@@ -8,6 +8,16 @@
   if (cfgScript && cfgScript.parentNode) cfgScript.parentNode.removeChild(cfgScript);
   var Format = window.UIFixerFormat;
   var STATIC = CONFIG.mode === "static";
+  // Live prototypes and --url apps run on a separate loopback origin (PreviewPort). The Studio
+  // never reads that document: it only exchanges origin-pinned postMessage with the preview bridge.
+  var PREVIEW_ORIGIN = !STATIC && typeof CONFIG.previewOrigin === "string" && /^http:\/\/(127\.0\.0\.1|localhost):\d{1,5}$/.test(CONFIG.previewOrigin)
+    ? CONFIG.previewOrigin
+    : null;
+  var BRIDGE_SOURCE = STATIC && typeof CONFIG.bridgeSource === "string" ? CONFIG.bridgeSource : "";
+  var SANDBOX_LIVE = "allow-scripts allow-same-origin allow-forms allow-popups";
+  var SANDBOX_STATIC = "allow-scripts";
+  var CHANNEL_OUT = "ui-fixer-studio";
+  var CHANNEL_IN = "ui-fixer-bridge";
   var IS_MAC = /Mac|iPhone|iPad|iPod/i.test(
     (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || navigator.userAgent || ""
   );
@@ -58,7 +68,7 @@
       exportFailed: "Could not export: ", saved: "Saved", browserSaved: "Saved in this browser",
       bakedPng: "Annotated PNG", cropPng: "Crop PNG", copied: "Copied",
       copyFailedShort: "Could not copy. Select the text and press " + MOD_EN + "+C to copy",
-      browserDraft: "Browser draft", savedSession: "Saved session", modeServer: "Server",
+      browserDraft: "Browser draft", savedSession: "Saved session", roundLabel: "Round", modeServer: "Server",
       modeStatic: "Static", restoredFrom: "Restored ", restoredCount: " annotation(s) from ",
       loadFailed: "Could not load screens: ", uploadInvalid: "Could not add file: ",
       hintPan: "2-finger swipe / Space+drag to pan", hintZoom: "pinch / " + ZOOM_SCROLL_EN + " to zoom",
@@ -100,7 +110,7 @@
       exportFailed: "書き出せませんでした: ", saved: "保存しました", browserSaved: "ブラウザに保存しました",
       bakedPng: "焼き込み PNG", cropPng: "クロップ PNG", copied: "コピーしました",
       copyFailedShort: "コピーできませんでした。選択して " + MOD_JA + "C でコピーしてください",
-      browserDraft: "ブラウザの下書き", savedSession: "保存済みセッション", modeServer: "ローカル",
+      browserDraft: "ブラウザの下書き", savedSession: "保存済みセッション", roundLabel: "ラウンド", modeServer: "ローカル",
       modeStatic: "静的HTML", restoredFrom: "から ", restoredCount: " 件の注釈を復元しました",
       loadFailed: "画面を読み込めませんでした: ", uploadInvalid: "追加できませんでした: ",
       hintPan: "2本指スワイプ・Space+ドラッグでパン", hintZoom: "ピンチ・" + ZOOM_SCROLL_JA + "でズーム",
@@ -170,11 +180,18 @@
     hoverElement: null,
     space: false,
     seq: 1,
+    nextN: 1, // display numbers are immutable: deleting #1 never turns #2 into #1
+    round: 0, // last exported round (server mode)
     lang: "en",
     liveMode: "interact",
     motionSpeed: 1,
     motionPaused: false,
+    liveRoute: "",
+    bridgeReady: false,
   };
+  var bridgeSeq = 0;
+  var bridgePending = {};
+  var hoverRequest = null;
   var gesture = null;
   var activeTouches = new Map();
   var pinchEndedCooldown = false;
@@ -184,8 +201,6 @@
   var imageCache = {};
   var activeToastRenderer = null;
   var statusMessage = null;
-  var motionSyncRaf = 0;
-  var lastInnerScrollAt = 0;
 
   var $ = function (id) {
     return document.getElementById(id);
@@ -272,70 +287,6 @@
     state.hoverElement = null;
     el.hoverTag.hidden = true;
     applyTransform();
-  }
-
-  function canScrollInDirection(target, root, dx, dy) {
-    var current = target && target.nodeType === 1 ? target : root;
-    var result = { x: false, y: false, hasOverflowX: false, hasOverflowY: false };
-    while (current) {
-      if (current.nodeType === 1) {
-        var doc = current.ownerDocument;
-        var isDocumentRoot =
-          current === root || (doc && (current === doc.documentElement || current === doc.body));
-        var style = window.getComputedStyle(current);
-        var overflowX = style.overflowX;
-        var overflowY = style.overflowY;
-        var canOverflowX = isDocumentRoot
-          ? overflowX === "auto" || overflowX === "scroll" || overflowX === "visible"
-          : overflowX === "auto" || overflowX === "scroll" || overflowX === "overlay";
-        var canOverflowY = isDocumentRoot
-          ? overflowY === "auto" || overflowY === "scroll" || overflowY === "visible"
-          : overflowY === "auto" || overflowY === "scroll" || overflowY === "overlay";
-        var hasOverflowX = canOverflowX && current.scrollWidth > current.clientWidth + 1;
-        var hasOverflowY = canOverflowY && current.scrollHeight > current.clientHeight + 1;
-        result.hasOverflowX = result.hasOverflowX || hasOverflowX;
-        result.hasOverflowY = result.hasOverflowY || hasOverflowY;
-        if (
-          hasOverflowX &&
-          ((dx < 0 && current.scrollLeft > 0) ||
-            (dx > 0 && current.scrollLeft + current.clientWidth < current.scrollWidth - 1))
-        ) {
-          result.x = true;
-        }
-        if (
-          hasOverflowY &&
-          ((dy < 0 && current.scrollTop > 0) ||
-            (dy > 0 && current.scrollTop + current.clientHeight < current.scrollHeight - 1))
-        ) {
-          result.y = true;
-        }
-        if (current === root) break;
-        var parent = current.assignedSlot || current.parentElement || current.parentNode;
-        if (parent && parent.nodeType === 11 && parent.host) parent = parent.host;
-        current = parent;
-      } else if (current === root) {
-        break;
-      } else {
-        current = current.host || current.parentNode;
-      }
-    }
-    return result;
-  }
-
-  function shouldLetPrototypeScroll(target, root, dx, dy) {
-    var scroll = canScrollInDirection(target, root, dx, dy);
-    var vertical = Math.abs(dy) >= Math.abs(dx);
-    if ((vertical && scroll.y) || (!vertical && scroll.x)) {
-      lastInnerScrollAt = performance.now();
-      return true;
-    }
-    if (
-      performance.now() - lastInnerScrollAt < 220 &&
-      ((vertical && scroll.hasOverflowY) || (!vertical && scroll.hasOverflowX))
-    ) {
-      return true;
-    }
-    return false;
   }
 
   function setLocalizedText(element, text) {
@@ -461,9 +412,25 @@
     return id;
   }
 
-  function renumber() {
-    state.annotations.forEach(function (a, i) {
-      a.n = i + 1;
+  /**
+   * Keeps display numbers stable: an annotation keeps its `n` for life, new ones take state.nextN,
+   * and only missing or duplicated numbers (legacy data) are filled in.
+   */
+  function ensureNumbers() {
+    var seen = {};
+    var highest = 0;
+    state.annotations.forEach(function (a) {
+      var n = Number(a.n);
+      if (Number.isInteger(n) && n > 0 && !seen[n]) {
+        seen[n] = true;
+        if (n > highest) highest = n;
+      } else {
+        a.n = 0;
+      }
+    });
+    if (state.nextN <= highest) state.nextN = highest + 1;
+    state.annotations.forEach(function (a) {
+      if (!a.n) a.n = state.nextN++;
     });
   }
 
@@ -658,167 +625,156 @@
     return screen._elements;
   }
 
-  function liveSelector(elm, doc) {
-    if (elm.getAttribute("data-testid")) {
-      var testId = elm.getAttribute("data-testid").replace(/\\/g, "\\\\").replace(/"/g, '\\"');
-      return '[data-testid="' + testId + '"]';
-    }
-    if (elm.id) return "#" + (window.CSS && CSS.escape ? CSS.escape(elm.id) : elm.id.replace(/([^a-zA-Z0-9_-])/g, "\\$1"));
-    var parts = [];
-    var current = elm;
-    while (current && current.nodeType === 1 && parts.length < 4) {
-      var part = current.tagName.toLowerCase();
-      var classes = Array.prototype.filter.call(current.classList || [], function (name) {
-        return /^[a-zA-Z_-][a-zA-Z0-9_-]*$/.test(name);
-      }).slice(0, 2);
-      if (classes.length) part += "." + classes.join(".");
-      var siblings = current.parentElement ? Array.prototype.filter.call(current.parentElement.children, function (child) {
-        return child.tagName === current.tagName;
-      }) : [];
-      if (siblings.length > 1) part += ":nth-of-type(" + (siblings.indexOf(current) + 1) + ")";
-      parts.unshift(part);
-      var selector = parts.join(" > ");
-      try {
-        if (doc.querySelectorAll(selector).length === 1) return selector;
-      } catch (e) {}
-      current = current.parentElement;
-    }
-    return parts.join(" > ");
+  // ------------------------------------------------------------------ preview bridge (postMessage)
+
+  function frameWindow() {
+    return el.liveFrame ? el.liveFrame.contentWindow : null;
   }
 
-  function extractMotionInfo(target, doc) {
-    var details = [];
-    var animations = [];
-    var cssDurationMs = function (value) {
-      var amount = parseFloat(value);
-      if (!Number.isFinite(amount)) return "";
-      return Math.round(amount * (/ms\s*$/i.test(value) ? 1 : 1000)) + "ms";
-    };
+  /** Sends one message to the preview bridge, pinned to PreviewPort (or "*" for the opaque static srcdoc). */
+  function sendToBridge(message) {
+    var target = frameWindow();
+    if (!target || !isLiveScreen(currentScreen())) return false;
+    if (!STATIC && !PREVIEW_ORIGIN) return false;
+    // Until the bridge answers "ready" the frame may still be about:blank or mid-navigation;
+    // only the handshake goes out then (state is re-sent on "ready").
+    if (message.type !== "hello" && !state.bridgeReady) return false;
+    message.channel = CHANNEL_OUT;
     try {
-      if (target && target.getAnimations) animations = target.getAnimations();
-      var ancestor = target && target.parentElement;
-      var depth = 0;
-      while (!animations.length && ancestor && ancestor.nodeType === 1 && depth < 3) {
-        animations = ancestor.getAnimations ? ancestor.getAnimations() : [];
-        ancestor = ancestor.parentElement;
-        depth++;
-      }
+      target.postMessage(message, STATIC ? "*" : PREVIEW_ORIGIN);
+      return true;
     } catch (e) {
-      animations = [];
+      return false;
     }
-    animations.slice(0, 3).forEach(function (anim) {
-      try {
-        var timing = anim.effect && anim.effect.getTiming ? anim.effect.getTiming() : {};
-        var duration = Number(timing.duration);
-        var easing = timing.easing;
-        if (anim.animationName && (!easing || easing === "linear") && anim.effect && anim.effect.getKeyframes) {
-          var keyframes = anim.effect.getKeyframes();
-          if (keyframes && keyframes.length > 0 && keyframes[0].easing) {
-            easing = keyframes[0].easing;
-          }
-        }
-        var name = anim.animationName || anim.transitionProperty || "animation";
-        var part = name;
-        if (Number.isFinite(duration)) part += " " + Math.round(duration) + "ms";
-        if (easing) part += " " + easing;
-        if (anim.playState) part += " " + anim.playState;
-        var currentTime = typeof anim.currentTime === "number" ? anim.currentTime : NaN;
-        if (Number.isFinite(duration) && duration > 0 && Number.isFinite(currentTime)) {
-          part += " " + Math.round((currentTime / duration) * 100) + "%";
-        }
-        details.push(part);
-      } catch (e) {}
-    });
-    if (!details.length && target && doc && doc.defaultView) {
-      try {
-        var style = doc.defaultView.getComputedStyle(target);
-        var transitionDuration = style.transitionDuration;
-        var animationName = style.animationName;
-        if (transitionDuration && transitionDuration.split(",").some(function (value) { return parseFloat(value) > 0; })) {
-          var transitionMs = cssDurationMs(transitionDuration.split(",")[0].trim());
-          details.push(
-            (style.transitionProperty || "transition").split(",")[0].trim() + " " +
-            transitionMs + " " +
-            (style.transitionTimingFunction || "ease")
-          );
-        }
-        if (animationName && animationName !== "none") {
-          var animationMs = cssDurationMs((style.animationDuration || "").split(",")[0].trim());
-          details.push(
-            animationName.split(",")[0].trim() + " " + animationMs + " " +
-            (style.animationTimingFunction || "ease")
-          );
-        }
-      } catch (e) {}
-    }
-    if (state.motionSpeed !== 1) details.push("speed=" + state.motionSpeed + "x");
-    if (state.motionPaused) details.push("frozen");
-    return details.join(" · ").trim().slice(0, 500);
   }
 
-  function liveElementAt(screen, ix, iy) {
-    if (!screen || (screen.kind !== "html" && screen.kind !== "url")) return null;
-    try {
-      var doc = el.liveFrame.contentDocument;
-      if (!doc) return null;
-      var target = doc.elementFromPoint(ix, iy);
-      if (!target) return null;
-      var semantic = "button,a[href],input,textarea,select,[role],[data-testid],h1,h2,h3,h4,h5,h6,label,img,nav,header,section,article";
-      var chosen = null;
-      var current = target;
-      while (current && current !== doc.documentElement) {
-        if (current.matches && current.matches(semantic)) {
-          chosen = current;
-          break;
-        }
-        current = current.parentElement;
+  function sendMotionState() {
+    sendToBridge({ type: "motion", speed: state.motionSpeed, paused: state.motionPaused });
+  }
+
+  function sendModeState() {
+    sendToBridge({ type: "mode", mode: state.liveMode, pan: !!(state.space || state.tool === "pan") });
+  }
+
+  /** Asks the bridge which element sits at (x, y) in preview CSS pixels; resolves null on timeout. */
+  function queryLiveElement(x, y) {
+    return new Promise(function (resolve) {
+      if (!state.bridgeReady) {
+        resolve(null);
+        return;
       }
-      if (!chosen) {
-        current = target;
-        while (current && current !== doc.documentElement) {
-          var bounds = current.getBoundingClientRect();
-          if (bounds.width > 0 && bounds.height > 0 && bounds.width * bounds.height < screen.width * screen.height * 0.9) {
-            chosen = current;
-            break;
-          }
-          current = current.parentElement;
-        }
-      }
-      if (!chosen) chosen = target;
-      var motion = extractMotionInfo(chosen, doc);
-      var r = chosen.getBoundingClientRect();
-      var x = clamp(r.left, 0, screen.width);
-      var y = clamp(r.top, 0, screen.height);
-      var right = clamp(r.right, 0, screen.width);
-      var bottom = clamp(r.bottom, 0, screen.height);
-      var tag = chosen.tagName.toLowerCase();
-      var role = chosen.getAttribute("role") || (tag === "a" ? "link" : tag === "button" ? "button" : tag);
-      var label = chosen.getAttribute("aria-label") || chosen.getAttribute("alt") || (chosen.innerText || chosen.textContent || "").trim().replace(/\s+/g, " ").slice(0, 200);
-      var route = screen.kind === "url" ? liveRoute() : "";
-      return {
-        role: role,
-        tag: tag,
-        label: label,
-        title: chosen.getAttribute("title") || "",
-        identifier: chosen.getAttribute("data-testid") || chosen.id || "",
-        selector: liveSelector(chosen, doc),
-        rect: [
-          Math.round(x),
-          Math.round(y),
-          Math.round(Math.max(0, right - x)),
-          Math.round(Math.max(0, bottom - y)),
-        ],
-        route: route,
-        viewport: screen.width + "x" + screen.height,
-        motion: motion,
+      var id = "h" + ++bridgeSeq;
+      var timer = setTimeout(function () {
+        delete bridgePending[id];
+        resolve(null);
+      }, 600);
+      bridgePending[id] = function (element) {
+        clearTimeout(timer);
+        delete bridgePending[id];
+        resolve(element);
       };
-    } catch (e) {
-      return null;
+      if (!sendToBridge({ type: "hitTest", id: id, x: x, y: y })) bridgePending[id](null);
+    });
+  }
+
+  function validLiveElement(element, screen) {
+    if (!element || typeof element !== "object" || !Array.isArray(element.rect) || element.rect.length !== 4) return null;
+    var rect = element.rect.map(Number);
+    if (!rect.every(function (v) { return isFinite(v); })) return null;
+    var text = function (value, max) {
+      return typeof value === "string" ? value.slice(0, max) : "";
+    };
+    var x = clamp(Math.round(rect[0]), 0, screen.width);
+    var y = clamp(Math.round(rect[1]), 0, screen.height);
+    return {
+      role: text(element.role, 80),
+      tag: text(element.tag, 40),
+      label: text(element.label, 200),
+      title: text(element.title, 200),
+      identifier: text(element.identifier, 200),
+      selector: text(element.selector, 500),
+      rect: [x, y, clamp(Math.round(rect[2]), 0, screen.width - x), clamp(Math.round(rect[3]), 0, screen.height - y)],
+      route: text(element.route, 500),
+      viewport: screen.width + "x" + screen.height,
+      motion: text(element.motion, 500),
+    };
+  }
+
+  function handleBridgeMessage(event) {
+    var frame = frameWindow();
+    if (!frame || event.source !== frame) return;
+    if (STATIC) {
+      if (event.origin !== "null") return;
+    } else if (!PREVIEW_ORIGIN || event.origin !== PREVIEW_ORIGIN) {
+      return;
+    }
+    var data = event.data;
+    if (!data || typeof data !== "object" || data.channel !== CHANNEL_IN) return;
+    var screen = currentScreen();
+    if (!isLiveScreen(screen)) return;
+    switch (data.type) {
+      case "ready":
+        setBridgeReady(true);
+        if (typeof data.route === "string") setLiveRoute(data.route);
+        sendMotionState();
+        sendModeState();
+        break;
+      case "route":
+        if (typeof data.route === "string") setLiveRoute(data.route);
+        break;
+      case "hit":
+        if (typeof data.id === "string" && bridgePending[data.id]) bridgePending[data.id](validLiveElement(data.element, screen));
+        break;
+      case "key":
+        if (state.popover || !el.modal.hidden) return;
+        if (data.key === "f") {
+          toggleMotionFreeze();
+        } else if (data.key === "i" || data.key === "a") {
+          state.liveMode = data.key === "i" ? "interact" : "annotate";
+          renderTools();
+          renderOverlay();
+        }
+        break;
+      case "wheel":
+        if (data.action === "zoom") {
+          var frameRect = el.liveFrame.getBoundingClientRect();
+          var viewportRect = el.viewport.getBoundingClientRect();
+          var amount = clamp(Number(data.deltaY) || 0, -100, 100);
+          var factor = Math.exp(-amount * (data.ctrlKey ? 0.01 : 0.004));
+          zoomTo(
+            state.zoom * factor,
+            frameRect.left - viewportRect.left + (Number(data.clientX) || 0) * state.zoom,
+            frameRect.top - viewportRect.top + (Number(data.clientY) || 0) * state.zoom
+          );
+        } else if (data.action === "pan") {
+          panCanvasByWheel(Number(data.dx) || 0, Number(data.dy) || 0, !!data.shiftKey);
+        }
+        break;
+      default:
+        break;
     }
   }
 
+  window.addEventListener("message", handleBridgeMessage);
+
+  /** Mirrors the handshake on the frame element (data-bridge="ready|pending") for tests and styling. */
+  function setBridgeReady(ready) {
+    state.bridgeReady = !!ready;
+    if (el.liveFrame) el.liveFrame.setAttribute("data-bridge", ready ? "ready" : "pending");
+  }
+
+  function setLiveRoute(route) {
+    state.liveRoute = String(route).slice(0, 2000);
+    var screen = currentScreen();
+    if (screen && screen.kind === "url") {
+      screen.url = state.liveRoute || screen.url;
+      syncLiveControls(screen);
+    }
+  }
+
+  /** Static image screens resolve synchronously; live screens go through queryLiveElement(). */
   function elementAt(screen, x, y) {
-    if (screen && (screen.kind === "html" || screen.kind === "url")) return liveElementAt(screen, x, y);
+    if (isLiveScreen(screen)) return null;
     var list = elementsOf(screen);
     for (var i = 0; i < list.length; i++) {
       var r = list[i].rect;
@@ -863,7 +819,7 @@
   function restore(json) {
     state.annotations = JSON.parse(json);
     if (state.selectedId && !annotationById(state.selectedId)) state.selectedId = null;
-    renumber();
+    ensureNumbers();
   }
 
   function undo() {
@@ -887,15 +843,23 @@
   }
 
   var saveTimer = 0;
+  function saveDraftNow() {
+    clearTimeout(saveTimer);
+    saveTimer = 0;
+    storageSet(draftKey(), JSON.stringify({ savedAt: new Date().toISOString(), nextN: state.nextN, annotations: state.annotations }));
+  }
   function scheduleDraftSave() {
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(function () {
-      storageSet(draftKey(), JSON.stringify({ savedAt: new Date().toISOString(), annotations: state.annotations }));
-    }, 250);
+    saveTimer = setTimeout(saveDraftNow, 250);
   }
+  // A reload or tab close inside the debounce window must not drop the last edit (e.g. a delete),
+  // otherwise the older exported session would win on the next load.
+  window.addEventListener("pagehide", function () {
+    if (saveTimer) saveDraftNow();
+  });
 
   function changed() {
-    renumber();
+    ensureNumbers();
     scheduleDraftSave();
     renderAll();
   }
@@ -1005,13 +969,9 @@
   }
 
   var shownScreenId = null;
+  /** The preview's current route, as last reported by the bridge (popstate / hashchange / history). */
   function liveRoute() {
-    try {
-      var loc = el.liveFrame.contentWindow.location;
-      return loc.pathname + loc.search + loc.hash;
-    } catch (e) {
-      return "";
-    }
+    return state.liveRoute || "";
   }
 
   function isLiveScreen(screen) {
@@ -1033,52 +993,13 @@
     el.stage.classList.toggle("frozen", state.motionPaused && isLiveScreen(currentScreen()));
   }
 
-  function stopMotionSync() {
-    if (motionSyncRaf) cancelAnimationFrame(motionSyncRaf);
-    motionSyncRaf = 0;
-  }
-
+  /** The bridge keeps WAAPI playbackRate / pause in sync inside the preview; this just pushes state. */
   function syncMotionLoop() {
-    var shouldSync = isLiveScreen(currentScreen()) && (state.motionSpeed !== 1 || state.motionPaused);
-    if (!shouldSync) {
-      stopMotionSync();
-      return;
-    }
-    if (motionSyncRaf) return;
-    var tick = function () {
-      motionSyncRaf = 0;
-      if (!isLiveScreen(currentScreen()) || (state.motionSpeed === 1 && !state.motionPaused)) return;
-      applyMotionControl();
-      motionSyncRaf = requestAnimationFrame(tick);
-    };
-    motionSyncRaf = requestAnimationFrame(tick);
+    sendMotionState();
   }
 
   function applyMotionControl() {
-    try {
-      var doc = el.liveFrame && el.liveFrame.contentDocument;
-      if (!doc || !doc.getAnimations) return;
-      doc.getAnimations().forEach(function (anim) {
-        try {
-          if (anim.playbackRate !== state.motionSpeed) {
-            try {
-              anim.playbackRate = state.motionSpeed;
-            } catch (e) {
-              if (anim.updatePlaybackRate) anim.updatePlaybackRate(state.motionSpeed);
-            }
-          }
-          if (state.motionPaused) {
-            if (anim.playState === "running") {
-              anim.pause();
-              anim.__uiFixerPaused = true;
-            }
-          } else if (anim.__uiFixerPaused && anim.playState === "paused") {
-            anim.play();
-            delete anim.__uiFixerPaused;
-          }
-        } catch (e) {}
-      });
-    } catch (e) {}
+    sendMotionState();
   }
 
   function toggleMotionFreeze() {
@@ -1110,6 +1031,63 @@
     el.viewportPreset.value = screen.width + "x" + screen.height;
   }
 
+  var liveFrameLoaded = false;
+
+  function clearLiveFrame() {
+    liveFrameLoaded = false;
+    setBridgeReady(false);
+    state.liveRoute = "";
+    el.liveFrame.removeAttribute("srcdoc");
+    el.liveFrame.src = "about:blank";
+  }
+
+  function setLiveFrameSource(url) {
+    // Sandbox flags apply at navigation time, so they are set before src. PREVIEW_ORIGIN is a
+    // different port from the Studio, so allow-same-origin only grants the preview its own origin.
+    el.liveFrame.setAttribute("sandbox", SANDBOX_LIVE);
+    el.liveFrame.removeAttribute("srcdoc");
+    liveFrameLoaded = true;
+    setBridgeReady(false);
+    el.liveFrame.src = url;
+  }
+
+  /** Static exports inline the bridge into the prototype; the srcdoc stays opaque (allow-scripts only). */
+  function staticSrcdoc(html) {
+    if (!BRIDGE_SOURCE) return html;
+    var origin = String(window.location.origin || "null").replace(/[^A-Za-z0-9:/._-]/g, "");
+    // "<" + "script" keeps this file free of a literal tag opener when it is inlined into --build-static.
+    var open = "<" + "script";
+    var tag = open + ' data-static-mode="1" data-studio-origin="' + origin + '">' + BRIDGE_SOURCE.replace(/<\/script/gi, "<\\/script") + "</" + "script>";
+    var patterns = [/<head(?:\s[^>]*)?>/i, /<html(?:\s[^>]*)?>/i, /<!doctype[^>]*>/i];
+    for (var i = 0; i < patterns.length; i++) {
+      var match = patterns[i].exec(html);
+      if (match) {
+        var at = match.index + match[0].length;
+        return html.slice(0, at) + tag + html.slice(at);
+      }
+    }
+    return tag + html;
+  }
+
+  function showLiveScreen(s, reload) {
+    state.liveRoute = "";
+    if (s.kind === "html" && s.html != null) {
+      el.liveFrame.setAttribute("sandbox", SANDBOX_STATIC);
+      el.liveFrame.removeAttribute("src");
+      liveFrameLoaded = true;
+      setBridgeReady(false);
+      el.liveFrame.srcdoc = staticSrcdoc(s.html) + (reload ? "<!-- reload " + Date.now() + " -->" : "");
+      return;
+    }
+    if (!PREVIEW_ORIGIN) {
+      clearLiveFrame();
+      return;
+    }
+    var path = String(s.url || "/");
+    if (path.charAt(0) !== "/" || path.startsWith("//")) path = "/";
+    setLiveFrameSource(PREVIEW_ORIGIN + path);
+  }
+
   function renderStage() {
     var s = currentScreen();
     el.empty.hidden = !!s;
@@ -1133,21 +1111,11 @@
       el.liveFrame.hidden = !live;
       el.liveFrame.style.width = s.width + "px";
       el.liveFrame.style.height = s.height + "px";
-      if (s.kind === "html") {
-        if (s.html != null) {
-          el.liveFrame.removeAttribute("src");
-          el.liveFrame.srcdoc = s.html;
-        } else {
-          el.liveFrame.removeAttribute("srcdoc");
-          el.liveFrame.src = s.url;
-        }
-      } else if (s.kind === "url") {
-        el.liveFrame.removeAttribute("srcdoc");
-        el.liveFrame.src = s.url;
+      if (live) {
+        showLiveScreen(s, false);
       } else {
         el.shot.src = s.url;
-        el.liveFrame.removeAttribute("srcdoc");
-        el.liveFrame.src = "about:blank";
+        clearLiveFrame();
       }
       syncLiveControls(s);
       fit();
@@ -1158,58 +1126,13 @@
   }
 
   el.liveFrame.addEventListener("load", function () {
-    var screen = currentScreen();
-    if (screen && screen.kind === "url") {
-      screen.url = liveRoute() || screen.url;
-      syncLiveControls(screen);
-    }
-    try {
-      var doc = el.liveFrame.contentDocument;
-      if (doc && !doc.__uiFixerControlsBound) {
-        doc.__uiFixerControlsBound = true;
-        doc.addEventListener("keydown", function (event) {
-          if (event.metaKey || event.ctrlKey || event.altKey || (event.target && event.target.isContentEditable)) return;
-          if (event.target && /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)) return;
-          if ((event.key === "f" || event.key === "F") && !state.popover && el.modal.hidden) {
-            toggleMotionFreeze();
-            return;
-          }
-          if (event.key.toLowerCase() === "i" || event.key.toLowerCase() === "a") {
-            state.liveMode = event.key.toLowerCase() === "i" ? "interact" : "annotate";
-            renderTools();
-          }
-        });
-        doc.addEventListener("wheel", function (event) {
-          if (event.ctrlKey || event.metaKey) {
-            event.preventDefault();
-            var frameRect = el.liveFrame.getBoundingClientRect();
-            var viewportRect = el.viewport.getBoundingClientRect();
-            var amount = clamp(event.deltaY, -100, 100);
-            var factor = Math.exp(-amount * (event.ctrlKey ? 0.01 : 0.004));
-            zoomTo(state.zoom * factor, frameRect.left - viewportRect.left + event.clientX * state.zoom, frameRect.top - viewportRect.top + event.clientY * state.zoom);
-            return;
-          }
-          var delta = normalizeWheelDelta(event);
-          if (state.space || state.tool === "pan") {
-            event.preventDefault();
-            panCanvasByWheel(delta.dx, delta.dy, event.shiftKey);
-            return;
-          }
-          var root = doc.scrollingElement || doc.documentElement || doc.body;
-          if (shouldLetPrototypeScroll(event.target, root, delta.dx, delta.dy)) return;
-          event.preventDefault();
-          panCanvasByWheel(delta.dx, delta.dy, event.shiftKey);
-        }, { passive: false });
-      }
-      if (doc && !doc.__uiFixerMotionBound) {
-        doc.__uiFixerMotionBound = true;
-        ["transitionrun", "transitionstart", "animationstart"].forEach(function (eventName) {
-          doc.addEventListener(eventName, applyMotionControl, true);
-        });
-      }
-      applyMotionControl();
-      syncMotionLoop();
-    } catch (e) {}
+    // Each navigation of the preview frame gets a fresh bridge; greet it so it pins our origin.
+    setBridgeReady(false);
+    Object.keys(bridgePending).forEach(function (id) {
+      bridgePending[id](null);
+    });
+    if (!isLiveScreen(currentScreen()) || !liveFrameLoaded) return;
+    sendToBridge({ type: "hello" });
   });
 
   el.motionSpeed.addEventListener("change", function () {
@@ -1242,12 +1165,12 @@
     var screen = currentScreen();
     if (!screen || screen.kind !== "url") return;
     var raw = el.routeInput.value.trim();
-    if (raw.startsWith("//") || raw.startsWith("/\\")) return;
+    if (!PREVIEW_ORIGIN || raw.startsWith("//") || raw.startsWith("/\\")) return;
     try {
-      var parsed = /^https?:\/\//i.test(raw) ? new URL(raw) : new URL(raw.charAt(0) === "/" ? raw : "/" + raw, window.location.origin);
+      var parsed = /^https?:\/\//i.test(raw) ? new URL(raw) : new URL(raw.charAt(0) === "/" ? raw : "/" + raw, PREVIEW_ORIGIN);
       if (parsed.pathname.startsWith("//") || parsed.pathname.startsWith("/\\")) return;
       resetMotionFreeze();
-      el.liveFrame.src = parsed.pathname + parsed.search + parsed.hash;
+      setLiveFrameSource(PREVIEW_ORIGIN + parsed.pathname + parsed.search + parsed.hash);
     } catch (e) {
       return;
     }
@@ -1260,12 +1183,9 @@
   });
   el.liveReload.addEventListener("click", function () {
     resetMotionFreeze();
-    try {
-      el.liveFrame.contentWindow.location.reload();
-    } catch (e) {
-      var screen = currentScreen();
-      if (screen) el.liveFrame.src = screen.url;
-    }
+    if (state.bridgeReady && sendToBridge({ type: "reload" })) return;
+    var screen = currentScreen();
+    if (screen) showLiveScreen(screen, true);
   });
 
   function renderOverlay() {
@@ -1442,6 +1362,7 @@
       button.classList.toggle("active", button.getAttribute("data-live-mode") === state.liveMode);
     });
     el.hint.textContent = currentScreen() ? hintForTool(state.tool) : "";
+    if (live) sendModeState();
   }
 
   // ------------------------------------------------------------------ actions
@@ -1521,6 +1442,8 @@
   function addAnnotation(a) {
     pushHistory();
     a.id = newId();
+    ensureNumbers();
+    a.n = state.nextN++;
     a.tags = a.tags || [];
     a.comment = a.comment || "";
     a.motion = typeof a.motion === "string" ? a.motion.trim().slice(0, 500) : "";
@@ -1617,7 +1540,10 @@
     state.popover = null;
     el.popover.hidden = true;
     if (p.isNew) {
-      // Cancelling a fresh annotation removes it, and its history entry with it.
+      // Cancelling a fresh annotation removes it, and its history entry with it. Its number was
+      // never shown anywhere else, so it is handed back.
+      var cancelled = annotationById(p.id);
+      if (cancelled && cancelled.n === state.nextN - 1) state.nextN--;
       state.annotations = state.annotations.filter(function (a) {
         return a.id !== p.id;
       });
@@ -1687,8 +1613,47 @@
     var over = e.target && e.target.closest && e.target.closest("[data-ann]");
     var p = toImage(e.clientX, e.clientY);
     var inside = p.x >= 0 && p.y >= 0 && p.x <= s.width && p.y <= s.height;
-    var found = !over && inside ? elementAt(s, p.x, p.y) : null;
-    if (found !== state.hoverElement) {
+    if (isLiveScreen(s)) {
+      if (over || !inside) {
+        hoverRequest = null;
+        applyHover(null);
+        return;
+      }
+      requestLiveHover(s, p.x, p.y);
+      return;
+    }
+    applyHover(!over && inside ? elementAt(s, p.x, p.y) : null);
+  }
+
+  /** One hit-test in flight at a time; the newest pointer position wins. */
+  function requestLiveHover(screen, x, y) {
+    var pending = hoverRequest;
+    hoverRequest = { screenId: screen.id, x: x, y: y, inFlight: pending ? pending.inFlight : false };
+    if (hoverRequest.inFlight) return;
+    var run = function () {
+      var request = hoverRequest;
+      if (!request) return;
+      request.inFlight = true;
+      queryLiveElement(request.x, request.y).then(function (found) {
+        var latest = hoverRequest;
+        if (latest) latest.inFlight = false;
+        if (!latest || gesture || state.space || (state.tool !== "smart" && state.tool !== "pin")) return;
+        if (!currentScreen() || currentScreen().id !== request.screenId) return;
+        applyHover(found);
+        if (latest.x !== request.x || latest.y !== request.y) run();
+      });
+    };
+    run();
+  }
+
+  function sameElement(a, b) {
+    if (a === b) return true;
+    if (!a || !b) return false;
+    return a.selector === b.selector && a.label === b.label && a.rect.join(",") === b.rect.join(",");
+  }
+
+  function applyHover(found) {
+    if (!sameElement(found, state.hoverElement)) {
       state.hoverElement = found;
       renderOverlay();
     }
@@ -1965,14 +1930,25 @@
         return;
       }
       var o = g.origin;
-      var found = elementAt(s, o.x, o.y);
       state.hoverElement = null;
+      hoverRequest = null;
       el.hoverTag.hidden = true;
-      if (found) {
-        addAnnotation({ screenId: s.id, kind: "element", rect: found.rect.slice(), element: elementMeta(found), motion: found.motion || "" });
-      } else {
-        addAnnotation({ screenId: s.id, kind: "pin", rect: [Math.round(o.x), Math.round(o.y), 0, 0], element: null });
+      var place = function (found) {
+        if (found) {
+          addAnnotation({ screenId: s.id, kind: "element", rect: found.rect.slice(), element: elementMeta(found), motion: found.motion || "" });
+        } else {
+          addAnnotation({ screenId: s.id, kind: "pin", rect: [Math.round(o.x), Math.round(o.y), 0, 0], element: null });
+        }
+      };
+      if (isLiveScreen(s)) {
+        // Cross-origin snap: the bridge answers with selector, bounds, role, label and motion.
+        queryLiveElement(o.x, o.y).then(function (found) {
+          if (!currentScreen() || currentScreen().id !== s.id || state.popover) return;
+          place(found);
+        });
+        return;
       }
+      place(elementAt(s, o.x, o.y));
       return;
     }
     renderAll();
@@ -2013,12 +1989,8 @@
         panCanvasByWheel(delta.dx, delta.dy, e.shiftKey);
         return;
       }
-      var wheelTarget = (e.composedPath && e.composedPath()[0]) || e.target;
-      var doc = el.liveFrame.contentDocument;
-      var root = (doc && (doc.scrollingElement || doc.documentElement)) || el.liveFrame;
-      if (shouldLetPrototypeScroll(wheelTarget, root, delta.dx, delta.dy)) return;
-      e.preventDefault();
-      panCanvasByWheel(delta.dx, delta.dy, e.shiftKey);
+      // Wheel events inside the preview never reach this document: the bridge decides there
+      // whether the prototype scrolls or the canvas pans, and posts "wheel" messages back.
     },
     { passive: false }
   );
@@ -2575,6 +2547,7 @@
           route: a.route,
           viewport: a.viewport,
           motion: a.motion || "",
+          selector: (a.element && a.element.selector) || a.selector || undefined,
         };
       });
   }
@@ -2640,15 +2613,17 @@
     renderImages()
       .then(function (rendered) {
         if (!STATIC) {
-          return api("/api/export", { annotations: annotations, images: rendered.images, crops: rendered.crops, lang: state.lang }).then(function (res) {
+          return api("/api/export", { annotations: annotations, nextN: state.nextN, images: rendered.images, crops: rendered.crops, lang: state.lang }).then(function (res) {
+            if (typeof res.round === "number") state.round = res.round;
             var files = [res.files.markdown, res.files.json];
+            if (res.files.round && res.files.round.dir) files.push(res.files.round.dir);
             Object.keys(res.files.annotated || {}).forEach(function (k) {
               files.push(res.files.annotated[k]);
             });
             if (Object.keys(res.files.crops || {}).length) {
               files.push(Object.keys(res.files.crops).length + t("cropCount") + dirOf(firstValue(res.files.crops)));
             }
-            return { markdown: res.markdown, files: files, savedTo: dirOf(res.files.markdown), rendered: rendered };
+            return { markdown: res.markdown, files: files, savedTo: dirOf(res.files.markdown), rendered: rendered, round: state.round };
           });
         }
         var createdAt = new Date().toISOString();
@@ -2663,7 +2638,7 @@
           return { id: s.id, name: s.name, width: s.width, height: s.height, source: s.source, kind: s.kind || "image" };
         });
         var markdown = Format.buildMarkdown({ title: CONFIG.title, createdAt: createdAt, screens: screens, annotations: annotations, paths: paths, lang: state.lang });
-        var feedback = { version: 1, title: CONFIG.title, createdAt: createdAt, lang: state.lang, screens: screens, annotations: annotations, paths: paths };
+        var feedback = { version: 1, title: CONFIG.title, createdAt: createdAt, lang: state.lang, nextN: state.nextN, screens: screens, annotations: annotations, paths: paths };
         storageSet((CONFIG.storageKey || "ui-fixer") + ":feedback", JSON.stringify({ feedback: feedback, markdown: markdown }));
         return { markdown: markdown, feedback: feedback, paths: paths, rendered: rendered, files: [] };
       })
@@ -2701,7 +2676,8 @@
 
   function showModal(result) {
     el.modalText.value = result.markdown;
-    el.modalSub.textContent = result.savedTo ? t("saved") : t("browserSaved");
+    el.modalSub.textContent = (result.savedTo ? t("saved") : t("browserSaved")) +
+      (result.round ? " · " + t("roundLabel") + " " + result.round : "");
     el.modalFiles.textContent = "";
     (result.files || []).forEach(function (f) {
       el.modalFiles.appendChild(node("li", null, f));
@@ -2783,22 +2759,33 @@
     var fromSession = session && Array.isArray(session.annotations) ? session.annotations : null;
     var useDraft = draft && Array.isArray(draft.annotations) && (!fromSession || (draft.savedAt || "") > (session.createdAt || ""));
     var list = useDraft ? draft.annotations : fromSession || [];
+    var text = function (value, max) {
+      return typeof value === "string" ? value.slice(0, max) : undefined;
+    };
     state.annotations = list
       .filter(function (a) {
         return a && screenById(a.screenId) && Array.isArray(a.rect) && a.rect.length === 4 && Format.KIND_LABEL[a.kind];
       })
       .map(function (a) {
-        return {
+        var restored = {
           id: String(a.id || ""),
+          n: Number.isInteger(a.n) && a.n > 0 ? a.n : 0,
           screenId: a.screenId,
           kind: a.kind,
           rect: a.rect.map(Number),
-          element: a.element || null,
+          element: a.element && typeof a.element === "object" ? a.element : null,
           tags: Array.isArray(a.tags) ? a.tags.slice() : [],
           comment: a.comment || "",
-          route: typeof a.route === "string" ? a.route : undefined,
-          viewport: typeof a.viewport === "string" ? a.viewport : undefined,
+          route: text(a.route, 500),
+          viewport: text(a.viewport, 40),
+          motion: typeof a.motion === "string" ? a.motion.trim().slice(0, 500) : "",
         };
+        var selector = text(a.selector, 500) || (restored.element && text(restored.element.selector, 500));
+        if (selector) {
+          restored.selector = selector;
+          if (restored.element && !restored.element.selector) restored.element.selector = selector;
+        }
+        return restored;
       });
     state.annotations.forEach(function (a) {
       if (!/^[A-Za-z0-9_-]{1,64}$/.test(a.id)) a.id = "";
@@ -2808,7 +2795,11 @@
       var m = /^a(\d+)$/.exec(a.id);
       if (m) state.seq = Math.max(state.seq, Number(m[1]) + 1);
     });
-    renumber();
+    [draft && draft.nextN, session && session.nextN].forEach(function (value) {
+      if (Number.isInteger(value) && value > state.nextN && value < 1e9) state.nextN = value;
+    });
+    if (session && Number.isInteger(session.round) && session.round > 0) state.round = session.round;
+    ensureNumbers();
     return state.annotations.length ? (useDraft ? "browserDraft" : "savedSession") : null;
   }
 

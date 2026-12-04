@@ -4,12 +4,13 @@
 
 # UI Fixer
 
-**Local visual feedback studio for screenshots, live HTML / localhost apps, and mid-flight UI motion.**<br />
-Mark exact DOM elements, freeze CSS transitions at the broken frame, and export structured Markdown, JSON, annotated PNGs, and focused crops for Claude Code, Codex, Antigravity, Cursor, and OpenCode Go.
+**Local visual feedback studio for UI, web, slides, PDF, and copy review.**<br />
+Annotate screenshots, exported slide or PDF pages, live HTML prototypes, and running localhost apps (including mid-flight motion), then export structured Markdown, JSON, annotated PNGs, and focused crops for Claude Code, Codex, Antigravity, Cursor, and OpenCode Go.
 
 <p>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-2A7B67?style=flat-square&labelColor=0D1110" alt="MIT License" /></a>
-  <a href="https://bun.sh/"><img src="https://img.shields.io/badge/Runtime-Bun_%3E%3D_1.1-2A7B67?style=flat-square&labelColor=0D1110" alt="Runtime: Bun >= 1.1" /></a>
+  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node-%3E%3D_22.18-2A7B67?style=flat-square&labelColor=0D1110" alt="Runtime: Node >= 22.18" /></a>
+  <a href="https://bun.sh/"><img src="https://img.shields.io/badge/Bun-%3E%3D_1.1-2A7B67?style=flat-square&labelColor=0D1110" alt="Runtime: Bun >= 1.1" /></a>
   <img src="https://img.shields.io/badge/Dependencies-0-2A7B67?style=flat-square&labelColor=0D1110" alt="Zero external dependencies" />
   <img src="https://img.shields.io/badge/Bind-127.0.0.1_only-2A7B67?style=flat-square&labelColor=0D1110" alt="Bind: 127.0.0.1 only" />
   <img src="https://img.shields.io/badge/Platform-macOS_%2F_Windows_%2F_Linux-2A7B67?style=flat-square&labelColor=0D1110" alt="Platform: macOS, Windows, Linux" />
@@ -63,19 +64,29 @@ Mark exact DOM elements, freeze CSS transitions at the broken frame, and export 
 </p>
 
 - **3 screenshot annotation tools + semantic auto-select**: `V` Smart auto-selects semantic elements, `P` Element/Pin places element notes or pins, and `R` Area marks any region — hold `Shift` while dragging in `V` or `R` to lock an exact `1:1` square. Tag intent (`Layout / Spacing`, `Motion / Timing`, and more), edit or resize anytime with undo/redo, and export annotated PNGs alongside per-annotation crop images.
-- **Interactive HTML and live `localhost` proxy**: Open local HTML prototypes right beside static screenshots, or proxy a running dev server (`--url http://localhost:3000`) at `/__ui-fixer__/`. Switch cleanly between **Interact (`I`)** and **Annotate (`A`)**, resize with Desktop / Tablet / Mobile presets, navigate via the Route field, and capture live DOM CSS selectors automatically.
+- **One studio for UI, web, slides, PDF, and copy**: Point it at app screenshots, slide or PDF pages exported as PNG/JPEG, or wording you want rewritten. Every note carries exact pixel and percentage bounds plus an intent tag, so the agent knows where to change what.
+- **Interactive HTML and live `localhost` proxy**: Open local HTML prototypes right beside static screenshots, or proxy a running dev server (`--url http://localhost:3000`) on a separate preview origin, with Vite / Next.js HMR WebSockets relayed. Switch cleanly between **Interact (`I`)** and **Annotate (`A`)**, resize with Desktop / Tablet / Mobile presets, navigate via the Route field, and capture live DOM CSS selectors automatically.
 - **Mid-flight UI motion review**: Slow CSS transitions and animations down (`1x` to `0.1x`) and freeze playback (`F`) at the exact problematic frame. Snapping an element automatically extracts active transition/animation name, duration, `cubic-bezier(...)` easing curve, and pause progress into the popover, annotation card, and Markdown/JSON export.
 - **Portable single-file HTML & mobile/tablet support**: Generate a standalone offline HTML bundle (`--build-static report.html`) for iOS, iPadOS, and Android phones or tablets without exposing a local server on your network. Portrait and landscape orientations auto-refit the canvas, adapt toolbars/bottom docks/drawers, and support two-finger pinch-zoom plus Hand/Pan (`H`).
-- **Zero-dependency bilingual studio**: Written directly for Bun with **zero external npm dependencies**, zero telemetry, and zero external network calls. Switch between English and Japanese (`--lang en` / `--lang ja`, saved in browser storage) with `0.0px` layout shift and automatic `Cmd` / `Ctrl` shortcut labels for macOS, Windows, and Linux.
+- **Numbered review rounds**: Every export is archived to `<out>/rounds/round-NNN/` while the latest copy stays at the `<out>` root. Annotation numbers never shift: deleting `#2` leaves `#1` and `#3`, and the next note becomes `#4`, across reloads and rounds.
+- **Zero-dependency bilingual studio**: Pure ESM (`src/cli.mjs`) that runs on **Node.js and Bun** with **zero external npm dependencies**, zero telemetry, and zero external network calls. Switch between English and Japanese (`--lang en` / `--lang ja`, saved in browser storage) with `0.0px` layout shift and automatic `Cmd` / `Ctrl` shortcut labels for macOS, Windows, and Linux.
 
 ## Quick start
 
-UI Fixer requires [Bun](https://bun.sh/) (`>= 1.1.0`; it uses Bun APIs directly rather than Node.js and installs zero external npm dependencies).
+UI Fixer runs on **Node.js `>= 22.18.0`** (`npx`) or **[Bun](https://bun.sh/) `>= 1.1.0`** (`bunx`). It is a single pure-ESM CLI with zero external npm dependencies, so there is no build step.
 
 Run directly from GitHub on any screenshot folder:
 
 ```sh
+npx github:ximanuki/ui-fixer ./screenshots
 bunx github:ximanuki/ui-fixer ./screenshots
+```
+
+Or add it to a project once and run the local binary with `npx ui-fixer` (it resolves `node_modules/.bin/ui-fixer`; UI Fixer is not published to the npm registry, so always install from GitHub or a packed tarball rather than by bare name):
+
+```sh
+npm install --save-dev github:ximanuki/ui-fixer
+npx ui-fixer ./screenshots
 ```
 
 Or clone and launch the bundled 3-screen sample workspace (dashboard PNG, interactive dashboard HTML, and slow-motion prototype):
@@ -83,37 +94,41 @@ Or clone and launch the bundled 3-screen sample workspace (dashboard PNG, intera
 ```sh
 git clone https://github.com/ximanuki/ui-fixer.git
 cd ui-fixer
-bun run src/cli.ts ./examples/demo
+node src/cli.mjs ./examples/demo     # or: bun src/cli.mjs ./examples/demo
 ```
 
 Open an HTML prototype directly or proxy a running local dev server:
 
 ```sh
-bun run src/cli.ts ./prototype.html
-bun run src/cli.ts --url http://localhost:3000
+node src/cli.mjs ./prototype.html
+node src/cli.mjs --url http://localhost:3000
 ```
 
-Set initial interface language, disable auto-opening a browser, change export directory, or build a portable single-file HTML pack:
+Set initial interface language, disable auto-opening a browser, change export directory, pin ports, or build a portable single-file HTML pack:
 
 ```sh
-bun run src/cli.ts --dir ./screenshots --lang en
-bun run src/cli.ts ./screenshots --lang ja --out ./report --no-open
-bun run src/cli.ts --dir ./screenshots --build-static report.html
+node src/cli.mjs --dir ./screenshots --lang en
+node src/cli.mjs ./screenshots --lang ja --out ./report --no-open
+node src/cli.mjs --url http://localhost:5173 --port 4600 --preview-port 4601
+node src/cli.mjs --dir ./screenshots --build-static report.html
 ```
 
 - Runs on **macOS, Windows, and Linux** with automatic modifier labels (`Cmd` on macOS, `Ctrl` on Windows and Linux) and full trackpad or mouse support.
-- Binds strictly to `127.0.0.1` for security and opens your browser automatically in an interactive terminal.
+- Binds strictly to `127.0.0.1`: the Studio and the preview each get their own loopback port (both ephemeral unless `--port` / `--preview-port` are given). It opens your browser automatically in an interactive terminal.
 - `--build-static` works offline from `file://` or any device without a running server; static exports stay in browser storage until downloaded.
+- Older Node.js versions exit with a clear message instead of a stack trace.
 
 ## Live HTML, localhost proxy, and motion review
 
 Open local HTML files directly or include them alongside PNG/JPEG screenshots inside `--dir`. Relative assets are served strictly from that HTML file's directory or the selected `--dir`.
 
-When proxying an active server with `--url http://localhost:3000`, the studio launches at `/__ui-fixer__/`:
+The Studio (toolbar, notes, export) and the preview frame run on **two different loopback origins**. With `--url http://localhost:3000`, the preview origin proxies the dev server at its own paths, so absolute URLs, client routing, and HMR keep working:
 
 - Toggle **Interact (`I`)** to click tabs, open drawers, and trigger transitions inside the app, then switch to **Annotate (`A`)** to snap live DOM elements or mark regions.
 - Switch between **Desktop**, **Tablet**, and **Mobile** viewport presets and jump routes directly via the **Route** field.
 - Element annotations on live screens automatically include a captured CSS selector alongside exact viewport coordinates.
+- Vite, Next.js, and other HMR WebSockets on the preview origin are relayed to the loopback upstream with path, query, and subprotocol preserved (`Host` / `Origin` rewritten to the upstream).
+- `pushState` / `replaceState` / `popstate` navigation inside the app updates the Route field automatically.
 
 ### Motion review workflow
 
@@ -123,7 +138,7 @@ When proxying an active server with `--url http://localhost:3000`, the studio la
 
 Try the bundled self-contained motion prototype directly in [`examples/demo/02_motion_prototype.html`](examples/demo/02_motion_prototype.html).
 
-For security, the proxy accepts only `localhost`, `127.0.0.1`, and `::1` upstream URLs, blocks redirects to any other origin, strips `X-UI-Fixer-Token` before forwarding upstream requests, and removes the CSRF token from `window.__UI_FIXER__` immediately after initialization so preview iframe scripts cannot read it.
+Hover snapping, click snapping, motion control, and route sync all travel over an origin-pinned `postMessage` channel to a small bridge script (`/__ui-fixer-bridge__.js`) that the preview injects into each page. The Studio never reaches into the frame's DOM, and the prototype's scripts cannot reach the Studio (see [Security and privacy](#security-and-privacy)).
 
 ## Example exported prompt
 
@@ -131,6 +146,7 @@ For security, the proxy accepts only `localhost`, `127.0.0.1`, and `::1` upstrea
 # UI Fixer Instructions
 Target: Product Dashboard & Motion Prototype
 Created: 2026-12-04T10:00:00.000Z
+Round: 1
 Annotations: 2 across 2 screen(s)
 Coordinates: top-left image pixels [x, y, w, h] and % [x, y, w, h]
 
@@ -201,18 +217,33 @@ UI Fixer supports trackpad gestures, pinch-zoom, single-key tool switching (`V`,
 
 ## Security and privacy
 
-Built strictly for local review: binds only to `127.0.0.1`, validates per-run CSRF tokens, restricts live proxying to loopback targets (`localhost`, `127.0.0.1`, `::1`), blocks path traversal and escaping symlinks, and makes zero external network or telemetry calls.
+Built strictly for local review: binds only to `127.0.0.1`, isolates the reviewed page on a separate preview origin, validates per-run CSRF tokens, restricts live proxying to loopback targets (`localhost`, `127.0.0.1`, `::1`), blocks path traversal and escaping symlinks, and makes zero external network or telemetry calls.
+
+```text
+ Browser tab: Studio  http://127.0.0.1:<port>            (token, export API, your notes)
+   CSP frame-src <preview>; frame-ancestors 'none'; Host + Origin + Sec-Fetch-Site checks
+   |
+   |  postMessage only (origin-pinned both ways; no contentDocument access)
+   v
+ iframe: Preview      http://127.0.0.1:<preview-port>    (local HTML, proxy, bridge script)
+   sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+   |
+   |  HTTP proxy + WebSocket (HMR) relay, loopback only
+   v
+ Your dev server      http://localhost:3000
+```
 
 <details>
 <summary>Security and privacy architecture details</summary>
 
-- The local server binds exclusively to `127.0.0.1`.
-- Each run generates a random CSRF token verified via the `X-UI-Fixer-Token` header.
-- Live-server proxy targets are restricted to `localhost`, `127.0.0.1`, and `::1`; redirects outside the selected loopback origin are blocked.
-- The CSRF token is removed from `window.__UI_FIXER__` before the preview iframe loads, and `X-UI-Fixer-Token` is stripped from proxied requests.
-- Incoming requests are validated against allowed `Host` and `Origin` values.
+- Both servers bind exclusively to `127.0.0.1`. The Studio and the preview are **different origins** (different ports), so scripts in a reviewed page or dev server cannot read the Studio DOM, `window.__UI_FIXER__`, the CSRF token, or any Studio response.
+- The Studio only answers its own `Host` (DNS rebinding defence). Cross-origin subresource reads are refused (`Sec-Fetch-Site`), every response carries `Cross-Origin-Resource-Policy: same-origin`, and its CSP allows framing only the preview origin (`frame-src`) while forbidding being framed (`frame-ancestors 'none'`).
+- Each run generates a random CSRF token verified via the `X-UI-Fixer-Token` header; state-changing requests additionally require a Studio `Origin` and `Sec-Fetch-Site: same-origin`. The token is removed from `window.__UI_FIXER__` right after start-up and is never sent to the preview origin; `X-UI-Fixer-Token` is stripped from proxied requests.
+- The preview origin serves only local HTML, the loopback proxy, and the bridge script. It replaces upstream `X-Frame-Options` / `frame-ancestors` so the page can be framed by the Studio alone, and injects the bridge under the page's own CSP (nonce-aware).
+- Studio and bridge talk only through `postMessage` with a pinned target origin and `event.source` / `event.origin` checks on both sides. Live screens use `sandbox="allow-scripts allow-same-origin allow-forms allow-popups"`; the `--build-static` srcdoc frame uses `sandbox="allow-scripts"` only.
+- Live-server proxy targets are restricted to `localhost`, `127.0.0.1`, and `::1`; redirects outside the selected loopback origin are blocked. WebSocket upgrades are relayed only to that same loopback upstream.
 - File reads and writes enforce path containment checks that reject traversal and escaping symlinks, including dangling symlinks on write paths.
-- Uploaded images are capped at 20 MB.
+- Uploaded images are capped at 20 MB and request bodies at 256 MiB (HTTP 413 beyond that). Round archives are created with path containment, so a `rounds` symlink that leaves `--out` is refused.
 - Zero external npm dependencies, zero telemetry, and zero outbound network calls; the optional development-server proxy connects only to an explicitly selected loopback host.
 
 </details>

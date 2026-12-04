@@ -1,10 +1,22 @@
 #!/usr/bin/env python3
-"""Headless Chrome coverage for interactive HTML, live proxy, static HTML, and responsive UI."""
+"""Headless Chrome coverage for interactive HTML, live proxy, static HTML, and responsive UI.
 
-import os
+Runs src/cli.mjs under Node (default) and Bun. The Studio and the preview frame live on two
+loopback origins, so every check that touches the prototype goes through Playwright's frame API
+(never `contentDocument` from the Studio page), and the 2-origin boundary itself is probed from
+inside the preview frame.
+
+Environment:
+  UI_FIXER_E2E_RUNTIME   node (default) or bun: runtime for the full suite
+  UI_FIXER_CHROME        Chrome executable (defaults to the macOS Google Chrome path)
+"""
+
 import json
+import os
 import re
+import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import urllib.error
@@ -12,10 +24,25 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from playwright.sync_api import sync_playwright
+try:
+    from playwright.sync_api import sync_playwright
+except ModuleNotFoundError:
+    # `python3` may be a newer interpreter without Playwright; re-run with one that has it.
+    if os.environ.get("UI_FIXER_E2E_REEXEC") != "1":
+        for candidate in (os.environ.get("UI_FIXER_E2E_PYTHON"), "python3.14", "python3.13", "python3.12", "python3.11", "/usr/bin/python3"):
+            path = shutil.which(candidate) if candidate else None
+            if not path or os.path.realpath(path) == os.path.realpath(sys.executable):
+                continue
+            if subprocess.run([path, "-c", "import playwright.sync_api"], capture_output=True).returncode == 0:
+                print(f"playwright is not importable by {sys.executable}; re-running with {path}", flush=True)
+                os.environ["UI_FIXER_E2E_REEXEC"] = "1"
+                os.execv(path, [path, os.path.abspath(__file__), *sys.argv[1:]])
+    raise
 
 
 ROOT = Path(__file__).resolve().parents[1]
+CLI = "src/cli.mjs"
+RUNTIME = os.environ.get("UI_FIXER_E2E_RUNTIME", "node")
 CHROME = os.environ.get(
     "UI_FIXER_CHROME",
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
@@ -74,17 +101,17 @@ def start_upstream():
     return server
 
 
-def start_studio(args):
+def start_studio(args, runtime=None):
     output = tempfile.TemporaryDirectory(prefix="ui-fixer-e2e-")
     process = subprocess.Popen(
-        ["bun", "src/cli.ts", *args, "--out", output.name, "--no-open"],
+        [runtime or RUNTIME, CLI, *args, "--out", output.name, "--no-open"],
         cwd=ROOT,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
     )
     line = process.stdout.readline().strip()
-    match = re.search(r"(http://127\.0\.0\.1:\d+(?:/[^ ]*)?)", line)
+    match = re.search(r"(http://127\.0\.0\.1:\d+/)", line)
     if not match or output.name not in line:
         stderr = process.stderr.read()
         process.terminate()
@@ -111,31 +138,66 @@ def attach_error_checks(page):
     return errors
 
 
-def click_live_element(page, selector):
+def live_frame(page):
+    """The preview frame (a different origin from the Studio): driven through Playwright only."""
+    frame = page.locator("#liveFrame").element_handle().content_frame()
+    assert frame is not None, "preview frame is not attached"
+    return frame
+
+
+def wait_bridge(page):
+    """Waits for the origin-pinned postMessage handshake between Studio and preview bridge."""
     page.locator("#liveFrame").wait_for(state="visible")
-    page.keyboard.press("a")
-    page.locator('[data-live-mode="annotate"]').wait_for(state="visible")
-    if "active" not in (page.locator('[data-live-mode="annotate"]').get_attribute("class") or ""):
-        page.locator('[data-live-mode="annotate"]').click()
-    page.wait_for_function(
+    page.wait_for_selector('#liveFrame[data-bridge="ready"]', state="attached")
+    frame = live_frame(page)
+    frame.wait_for_load_state("load")
+    return frame
+
+
+def frame_center(frame, selector):
+    frame.wait_for_selector(selector, state="attached")
+    return frame.evaluate(
         """selector => {
-          const frame = document.querySelector('#liveFrame');
-          return !!(frame && frame.contentDocument && frame.contentDocument.querySelector(selector));
-        }""",
-        arg=selector,
-    )
-    coords = page.evaluate(
-        """selector => {
-          const frame = document.querySelector('#liveFrame');
-          const target = frame.contentDocument.querySelector(selector);
-          const r = target.getBoundingClientRect();
-          const fr = frame.getBoundingClientRect();
-          const sx = fr.width / frame.clientWidth;
-          const sy = fr.height / frame.clientHeight;
-          return {x: fr.left + (r.left + r.width / 2) * sx, y: fr.top + (r.top + r.height / 2) * sy};
+          const r = document.querySelector(selector).getBoundingClientRect();
+          return {x: r.left + r.width / 2, y: r.top + r.height / 2, left: r.left, top: r.top};
         }""",
         selector,
     )
+
+
+def frame_to_page(page, point):
+    return page.evaluate(
+        """p => {
+          const frame = document.querySelector('#liveFrame');
+          const fr = frame.getBoundingClientRect();
+          return {
+            x: fr.left + p.x * fr.width / frame.clientWidth,
+            y: fr.top + p.y * fr.height / frame.clientHeight
+          };
+        }""",
+        point,
+    )
+
+
+def frame_click(page, selector):
+    """Clicks inside the preview by mapping frame coordinates through the scaled world transform.
+
+    Playwright's own frame_locator().click() ignores the zoom transform for the opaque-origin
+    (sandbox="allow-scripts") srcdoc frame of the static build, so it would miss the target there.
+    """
+    coords = frame_to_page(page, frame_center(live_frame(page), selector))
+    page.mouse.click(coords["x"], coords["y"])
+
+
+def click_live_element(page, selector):
+    frame = wait_bridge(page)
+    annotate = page.locator('[data-live-mode="annotate"]')
+    annotate.wait_for(state="visible")
+    if "active" not in (annotate.get_attribute("class") or ""):
+        annotate.click()
+    page.wait_for_function("() => document.querySelector('[data-live-mode=\"annotate\"]').classList.contains('active')")
+    coords = frame_to_page(page, frame_center(frame, selector))
+    page.mouse.move(coords["x"] - 1, coords["y"] - 1)
     page.mouse.move(coords["x"], coords["y"])
     page.wait_for_function("() => !document.querySelector('#hoverTag').hidden")
     page.mouse.click(coords["x"], coords["y"])
@@ -168,13 +230,12 @@ def click_image_element(page):
 
 
 def assert_live_annotation_alignment(page, selector):
-    measurement = page.evaluate("""selector => {
+    target = frame_center(live_frame(page), selector)
+    measurement = page.evaluate("""target => {
       const frame = document.querySelector('#liveFrame');
-      const target = frame.contentDocument.querySelector(selector);
-      const targetRect = target.getBoundingClientRect();
       const frameRect = frame.getBoundingClientRect();
-      const targetLeft = frameRect.left + targetRect.left * frameRect.width / frame.clientWidth;
-      const targetTop = frameRect.top + targetRect.top * frameRect.height / frame.clientHeight;
+      const targetLeft = frameRect.left + target.left * frameRect.width / frame.clientWidth;
+      const targetTop = frameRect.top + target.top * frameRect.height / frame.clientHeight;
       const groups = document.querySelectorAll('#overlay g.ann[data-ann]');
       const group = groups[groups.length - 1];
       const annRect = group.querySelector('rect').getBoundingClientRect();
@@ -182,7 +243,7 @@ def assert_live_annotation_alignment(page, selector):
         leftDiff: Math.abs(annRect.left - targetLeft),
         topDiff: Math.abs(annRect.top - targetTop)
       };
-    }""", selector)
+    }""", target)
     assert measurement["leftDiff"] <= 2, measurement
     assert measurement["topDiff"] <= 2, measurement
 
@@ -200,11 +261,7 @@ def run_wheel_pan_e2e(browser):
     errors = attach_error_checks(page)
     try:
         page.goto(url, wait_until="load")
-        page.locator("#liveFrame").wait_for(state="visible")
-        page.wait_for_function("""() => {
-          const frame = document.querySelector('#liveFrame');
-          return frame && frame.contentDocument && frame.contentDocument.readyState === 'complete';
-        }""")
+        wait_bridge(page)
         viewport = page.locator("#viewport").bounding_box()
         frame = page.locator("#liveFrame").bounding_box()
         margin_x = viewport["x"] + 5
@@ -224,8 +281,8 @@ def run_wheel_pan_e2e(browser):
 
         page.locator("#viewportPreset").select_option("1440x900")
         page.wait_for_timeout(80)
-        doc_metrics = page.locator("#liveFrame").evaluate("""frame => {
-          const root = frame.contentDocument.scrollingElement;
+        doc_metrics = live_frame(page).evaluate("""() => {
+          const root = document.scrollingElement;
           return {x: root.scrollWidth - root.clientWidth, y: root.scrollHeight - root.clientHeight};
         }""")
         assert doc_metrics["x"] <= 1 and doc_metrics["y"] <= 1, doc_metrics
@@ -240,27 +297,26 @@ def run_wheel_pan_e2e(browser):
         print("W2 PASS: wheel over non-scrollable Desktop prototype pans the world")
 
         page.locator("#viewportPreset").select_option("390x844")
-        page.wait_for_function("""() => {
-          const frame = document.querySelector('#liveFrame');
-          const root = frame.contentDocument && frame.contentDocument.scrollingElement;
+        live_frame(page).wait_for_function("""() => {
+          const root = document.scrollingElement;
           return root && root.scrollHeight > root.clientHeight + 1;
         }""")
         before = world_position(page)
-        inner_before = page.locator("#liveFrame").evaluate("frame => frame.contentDocument.scrollingElement.scrollTop")
+        inner_before = live_frame(page).evaluate("() => document.scrollingElement.scrollTop")
         frame = page.locator("#liveFrame").bounding_box()
         page.mouse.move(frame["x"] + frame["width"] / 2, frame["y"] + frame["height"] / 2)
         page.mouse.wheel(0, 90)
-        page.wait_for_function(
-            "(before) => document.querySelector('#liveFrame').contentDocument.scrollingElement.scrollTop > before",
+        live_frame(page).wait_for_function(
+            "(before) => document.scrollingElement.scrollTop > before",
             arg=inner_before,
         )
         unchanged = world_position(page)
         assert abs(unchanged["x"] - before["x"]) < 0.5 and abs(unchanged["y"] - before["y"]) < 0.5, (before, unchanged)
 
         # This demo overflows horizontally at phone width; constrain that axis to test canvas panning.
-        page.locator("#liveFrame").evaluate("""frame => {
-          frame.contentDocument.documentElement.style.overflowX = 'hidden';
-          frame.contentDocument.body.style.overflowX = 'hidden';
+        live_frame(page).evaluate("""() => {
+          document.documentElement.style.overflowX = 'hidden';
+          document.body.style.overflowX = 'hidden';
         }""")
         before = world_position(page)
         page.mouse.wheel(70, 0)
@@ -288,71 +344,65 @@ def run_wheel_pan_e2e(browser):
 
 
 def assert_motion_control_flow(page):
+    wait_bridge(page)
     frame = page.frame_locator("#liveFrame")
+    running_at = """rate => document.getAnimations().some(animation => animation.playState === 'running' && animation.playbackRate === rate)"""
     page.locator("#motionSpeed").select_option("0.25")
-    page.wait_for_function("""() => {
-      const doc = document.querySelector('#liveFrame').contentDocument;
-      return doc && doc.getAnimations().some(animation => animation.playState === 'running' && animation.playbackRate === 0.25);
-    }""")
+    live_frame(page).wait_for_function(running_at, arg=0.25)
     page.locator("#motionSpeed").select_option("0.1")
-    page.wait_for_function("""() => {
-      const doc = document.querySelector('#liveFrame').contentDocument;
-      return doc && doc.getAnimations().some(animation => animation.playState === 'running' && animation.playbackRate === 0.1);
-    }""")
+    live_frame(page).wait_for_function(running_at, arg=0.1)
     page.locator("#motionSpeed").select_option("0.25")
-    page.wait_for_function("""() => {
-      const doc = document.querySelector('#liveFrame').contentDocument;
-      return doc && doc.getAnimations().some(animation => animation.playState === 'running' && animation.playbackRate === 0.25);
-    }""")
-    frame.locator("[data-testid='tab-deployments']").click()
+    live_frame(page).wait_for_function(running_at, arg=0.25)
+    frame_click(page, "[data-testid='tab-deployments']")
+    live_frame(page).wait_for_function("() => document.querySelector('[data-testid=tab-deployments]').getAttribute('aria-selected') === 'true'")
     page.wait_for_timeout(80)
+    # Focus is inside the preview: the bridge relays F to the Studio over postMessage.
     page.keyboard.press("f")
     page.wait_for_function("""() => {
       const button = document.querySelector('#motionFreeze');
-      const doc = document.querySelector('#liveFrame').contentDocument;
       return button.getAttribute('aria-pressed') === 'true' &&
-        document.querySelector('.viewport').classList.contains('live-annotate') &&
-        doc.getAnimations().some(animation => animation.__uiFixerPaused && animation.playState === 'paused');
+        document.querySelector('.viewport').classList.contains('live-annotate');
     }""")
+    live_frame(page).wait_for_function("""() => document.getAnimations().some(animation => animation.__uiFixerPaused && animation.playState === 'paused')""")
     assert page.locator("#motionFreeze").inner_text().startswith("Resume")
     page.locator("#motionFreeze").click()
     page.wait_for_function("""() => {
       const button = document.querySelector('#motionFreeze');
-      const doc = document.querySelector('#liveFrame').contentDocument;
       return button.getAttribute('aria-pressed') === 'false' &&
-        document.querySelector('.viewport').classList.contains('live-interact') &&
-        doc.getAnimations().some(animation => animation.playState === 'running' && animation.playbackRate === 0.25);
+        document.querySelector('.viewport').classList.contains('live-interact');
     }""")
-    live_frame = page.frame_locator("#liveFrame")
-    live_frame.locator('[data-testid="new-deployment"]').click()
+    live_frame(page).wait_for_function(running_at, arg=0.25)
+    live_frame_locator = page.frame_locator("#liveFrame")
+    frame_click(page, '[data-testid="new-deployment"]')
+    live_frame(page).wait_for_function("() => !document.getElementById('modal-backdrop').hidden")
     page.wait_for_timeout(80)
     page.keyboard.press("f")
     page.wait_for_function("""() => {
       const button = document.querySelector('#motionFreeze');
-      const doc = document.querySelector('#liveFrame').contentDocument;
       return button.getAttribute('aria-pressed') === 'true' &&
-        document.querySelector('.viewport').classList.contains('live-annotate') &&
-        doc.getAnimations().some(animation => animation.animationName === 'modalSpring' && animation.playState === 'paused');
+        document.querySelector('.viewport').classList.contains('live-annotate');
     }""")
-    assert live_frame.locator('[data-testid="project-name"]').input_value() == "frontend-web"
+    live_frame(page).wait_for_function("""() => document.getAnimations().some(animation => animation.animationName === 'modalSpring' && animation.playState === 'paused')""")
+    assert live_frame_locator.locator('[data-testid="project-name"]').input_value() == "frontend-web"
     page.locator("#motionFreeze").click()
     page.wait_for_function("""() => document.querySelector('#motionFreeze').getAttribute('aria-pressed') === 'false'""")
-    live_frame.locator('[data-testid="close-modal"]').click()
-    live_frame.locator('[data-testid="modal-backdrop"]').wait_for(state="hidden")
+    # The modal scales in at 0.25x: click its close button only once it has settled.
+    live_frame(page).wait_for_function("""() => !document.getAnimations().some(animation => animation.animationName === 'modalSpring' && animation.playState !== 'finished')""")
+    frame_click(page, '[data-testid="close-modal"]')
+    live_frame_locator.locator('[data-testid="modal-backdrop"]').wait_for(state="hidden")
 
 
 def create_motion_annotation(page):
-    frame = page.locator("#liveFrame")
     page.locator("#motionFreeze").wait_for(state="visible")
     page.locator("#motionSpeed").select_option("0.25")
-    page.frame_locator("#liveFrame").locator("[data-testid='tab-overview']").click()
-    page.evaluate("""() => {
-      const doc = document.querySelector('#liveFrame').contentDocument;
-      const target = doc.querySelector('[data-testid="metric-active"]');
+    frame_click(page, "[data-testid='tab-overview']")
+    frame = live_frame(page)
+    frame.evaluate("""() => {
+      const target = document.querySelector('[data-testid="metric-active"]');
       target.style.animation = 'cardRise 1400ms cubic-bezier(0.22, 1, 0.36, 1) infinite';
     }""")
-    page.wait_for_function("""() => {
-      const target = document.querySelector('#liveFrame').contentDocument.querySelector('[data-testid="metric-active"]');
+    frame.wait_for_function("""() => {
+      const target = document.querySelector('[data-testid="metric-active"]');
       return target.getAnimations().some(animation => animation.playState === 'running' && animation.animationName === 'cardRise');
     }""")
     page.keyboard.press("f")
@@ -391,6 +441,9 @@ def run_motion_review_e2e(browser):
         feedback = json.loads((Path(output.name) / "feedback.json").read_text(encoding="utf-8"))
         assert feedback["annotations"][0]["motion"]
         assert len(feedback["annotations"][0]["motion"]) <= 500
+        # English then Japanese export: two numbered rounds, root mirrors the latest.
+        assert feedback["round"] == 2, feedback["round"]
+        assert all((Path(output.name) / "rounds" / name / "feedback.json").is_file() for name in ("round-001", "round-002"))
         page.locator("#modalClose").click()
         page.locator("#motionFreeze").click()
         assert page.locator("#motionFreeze").inner_text().startswith("一時停止")
@@ -405,7 +458,7 @@ def run_motion_review_e2e(browser):
     static_dir = tempfile.TemporaryDirectory(prefix="ui-fixer-motion-static-")
     static_path = Path(static_dir.name) / "motion-prototype.html"
     subprocess.run(
-        ["bun", "run", "src/cli.ts", "--html", "examples/demo/02_motion_prototype.html", "--build-static", str(static_path)],
+        [RUNTIME, CLI, "--html", "examples/demo/02_motion_prototype.html", "--build-static", str(static_path)],
         cwd=ROOT,
         check=True,
         capture_output=True,
@@ -414,11 +467,14 @@ def run_motion_review_e2e(browser):
     static_html = static_path.read_text(encoding="utf-8")
     assert len(static_html.encode("utf-8")) < 250 * 1024
     assert str(ROOT) not in static_html
+    assert '<iframe id="liveFrame" class="live-frame" sandbox="allow-scripts" hidden>' in static_html
     page = browser.new_page(viewport={"width": 1440, "height": 900})
     errors = attach_error_checks(page)
     try:
         page.goto(static_path.as_uri(), wait_until="load")
-        page.locator("#liveFrame").wait_for(state="visible")
+        wait_bridge(page)
+        assert page.locator("#liveFrame").get_attribute("sandbox") == "allow-scripts"
+        assert live_frame(page).evaluate("() => origin") == "null"
         assert_motion_control_flow(page)
         create_motion_annotation(page)
         markdown = export_markdown(page)
@@ -437,31 +493,15 @@ def run_optical_polish_e2e(browser):
     errors = attach_error_checks(page)
     try:
         page.goto(url, wait_until="load")
-        page.locator("#liveFrame").wait_for(state="visible")
-        page.wait_for_function("""() => {
-          const frame = document.querySelector('#liveFrame');
-          return frame && frame.contentDocument && frame.contentDocument.readyState === 'complete';
-        }""")
+        frame = wait_bridge(page)
 
         page.keyboard.press("a")
         page.wait_for_function("""() => {
           const button = document.querySelector('[data-live-mode="annotate"]');
           return button && button.classList.contains('active');
         }""")
-        page.wait_for_function("""() => {
-          const frame = document.querySelector('#liveFrame');
-          return !!(frame && frame.contentDocument && frame.contentDocument.querySelector('.primary-button'));
-        }""")
-        coords = page.evaluate("""() => {
-          const frame = document.querySelector('#liveFrame');
-          const target = frame.contentDocument.querySelector('.primary-button');
-          const r = target.getBoundingClientRect();
-          const fr = frame.getBoundingClientRect();
-          return {
-            x: fr.left + (r.left + r.width / 2) * fr.width / frame.clientWidth,
-            y: fr.top + (r.top + r.height / 2) * fr.height / frame.clientHeight
-          };
-        }""")
+        coords = frame_to_page(page, frame_center(frame, ".primary-button"))
+        page.mouse.move(coords["x"] - 1, coords["y"] - 1)
         page.mouse.move(coords["x"], coords["y"])
         page.wait_for_function("() => !document.querySelector('#hoverTag').hidden")
         page.mouse.click(coords["x"], coords["y"])
@@ -557,7 +597,9 @@ def run_optical_polish_e2e(browser):
                 })()
               ];
             }""")
-            assert len(spacing) == 8, (language, spacing)
+            # 4 tools (Smart/Pin/Area/Pan since Square folded into Area) + Interact/Annotate + Freeze.
+            expected_controls = page.evaluate("document.querySelectorAll('.topbar .tool, .live-mode-button').length + 1")
+            assert expected_controls == 7 and len(spacing) == expected_controls, (language, expected_controls, len(spacing))
             for measurement in spacing:
                 label = measurement["label"]
                 kbd = measurement["kbd"]
@@ -652,9 +694,101 @@ def run_optical_polish_e2e(browser):
         icon_widths = page.locator(".topbar .tool svg").evaluate_all(
             "elements => elements.map(element => element.getBoundingClientRect().width)"
         )
-        assert len(icon_widths) == 5 and all(width >= 14 for width in icon_widths), icon_widths
+        assert len(icon_widths) == 4 and all(width >= 14 for width in icon_widths), icon_widths  # Smart/Pin/Area/Pan
         assert not errors, errors
         print("O1 PASS: EN/JA optical centering, whole-button spacing, text purity, and 1100px icon visibility")
+    finally:
+        page.close()
+        stop_studio(proc, output)
+
+
+def card_numbers(page):
+    return page.locator("#cards .card .badge").all_inner_texts()
+
+
+def run_persistence_e2e(browser):
+    """Numbers never shift, reload restores motion/selector/route/viewport, exports are numbered rounds."""
+    proc, url, output = start_studio(["--html", "examples/demo/02_motion_prototype.html"])
+    out_dir = Path(output.name)
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    errors = attach_error_checks(page)
+    try:
+        page.goto(url, wait_until="load")
+        wait_bridge(page)
+        page.locator("#viewportPreset").select_option("820x1180")
+        create_motion_annotation(page)
+        page.locator("#motionFreeze").click()
+        page.wait_for_function("() => document.querySelector('#motionFreeze').getAttribute('aria-pressed') === 'false'")
+        click_live_element(page, '[data-testid="new-deployment"]')
+        click_live_element(page, '[data-testid="tab-overview"]')
+        assert card_numbers(page) == ["#1", "#2", "#3"], card_numbers(page)
+        export_markdown(page)
+        page.locator("#modalClose").click()
+        assert (out_dir / "rounds" / "round-001" / "feedback.json").is_file()
+
+        page.locator("#cards .card").nth(1).locator(".icon-btn.danger").click()
+        assert card_numbers(page) == ["#1", "#3"], card_numbers(page)
+        page.reload(wait_until="load")
+        wait_bridge(page)
+        assert card_numbers(page) == ["#1", "#3"], card_numbers(page)
+        restored = page.locator("#cards .card").first.inner_text()
+        assert "cardRise" in restored and "1400ms" in restored, restored
+        click_live_element(page, '[data-testid="new-deployment"]')
+        assert card_numbers(page) == ["#1", "#3", "#4"], card_numbers(page)
+        markdown = export_markdown(page)
+        assert "Round: 2" in markdown, markdown[:400]
+        assert "- Selector:" in markdown and "- Motion:" in markdown and "- Viewport: 820x1180" in markdown, markdown
+        assert "#2" not in [line.split(" ", 2)[1] for line in markdown.splitlines() if line.startswith("### ")]
+        feedback = json.loads((out_dir / "feedback.json").read_text(encoding="utf-8"))
+        assert feedback["round"] == 2 and feedback["nextN"] == 5, (feedback["round"], feedback["nextN"])
+        assert [a["n"] for a in feedback["annotations"]] == [1, 3, 4]
+        assert all(a.get("selector") for a in feedback["annotations"])
+        assert feedback["annotations"][0]["motion"] and feedback["annotations"][0]["viewport"] == "820x1180"
+        rounds = sorted(p.name for p in (out_dir / "rounds").iterdir())
+        assert rounds == ["round-001", "round-002"], rounds
+        first = json.loads((out_dir / "rounds" / "round-001" / "feedback.json").read_text(encoding="utf-8"))
+        assert first["round"] == 1 and [a["n"] for a in first["annotations"]] == [1, 2, 3]
+        page.locator("#modalClose").click()
+
+        # A fresh browser (no localStorage draft) restores from the exported session.
+        context = browser.new_context(viewport={"width": 1440, "height": 900})
+        fresh = context.new_page()
+        fresh_errors = attach_error_checks(fresh)
+        try:
+            fresh.goto(url, wait_until="load")
+            wait_bridge(fresh)
+            fresh.wait_for_function("() => document.querySelectorAll('#cards .card').length === 3")
+            assert card_numbers(fresh) == ["#1", "#3", "#4"], card_numbers(fresh)
+            assert "cardRise" in fresh.locator("#cards .card").first.inner_text()
+            click_live_element(fresh, '[data-testid="inspect-drawer"]')
+            assert card_numbers(fresh)[-1] == "#5", card_numbers(fresh)
+            assert not fresh_errors, fresh_errors
+        finally:
+            context.close()
+        assert not errors, errors
+        print("R7 PASS: immutable numbering across delete/reload, motion+selector+viewport restore, rounds/round-001..002; 0 browser errors")
+    finally:
+        page.close()
+        stop_studio(proc, output)
+
+
+def run_bun_smoke_e2e(browser):
+    """The same CLI under Bun: 2-origin handshake, cross-origin snap and export."""
+    if not shutil.which("bun"):
+        print("SKIP Bun smoke: bun is not installed")
+        return
+    proc, url, output = start_studio(["--html", "examples/demo/01_dashboard.html"], runtime="bun")
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    errors = attach_error_checks(page)
+    try:
+        page.goto(url, wait_until="load")
+        frame = wait_bridge(page)
+        assert frame.evaluate("() => origin") == page.evaluate("window.__UI_FIXER__.previewOrigin")
+        click_live_element(page, ".primary-button")
+        markdown = export_markdown(page)
+        assert "- Selector:" in markdown and "Round: 1" in markdown
+        assert not errors, errors
+        print("R8 PASS: Bun runtime 2-origin snap and round export; 0 browser errors")
     finally:
         page.close()
         stop_studio(proc, output)
@@ -670,29 +804,73 @@ def run_e2e():
         errors = attach_error_checks(page)
         try:
             page.goto(url, wait_until="load")
-            page.locator("#liveFrame").wait_for(state="visible")
+            frame = wait_bridge(page)
             assert page.locator('[data-live-mode="interact"]').get_attribute("class").find("active") >= 0
             assert page.evaluate("window.__UI_FIXER__.token") is None
-            token_scrape = page.frame_locator("#liveFrame").locator("body").evaluate("""() => ({
-              tokenType: typeof window.parent.__UI_FIXER__.token,
-              tokenInDom: /"token"\\s*:\\s*"[0-9a-f]{16,}"/.test(window.parent.document.documentElement.innerHTML)
-            })""")
-            assert token_scrape == {"tokenType": "undefined", "tokenInDom": False}, token_scrape
-            page.evaluate("""() => {
-              const button = document.querySelector('#liveFrame').contentDocument.querySelector('.primary-button');
+            config = page.evaluate("({studio: window.__UI_FIXER__.studioOrigin, preview: window.__UI_FIXER__.previewOrigin})")
+            assert config["studio"] == url.rstrip("/"), config
+            assert config["preview"] != config["studio"] and config["preview"].startswith("http://127.0.0.1:"), config
+            assert frame.evaluate("() => origin") == config["preview"]
+            assert page.locator("#liveFrame").get_attribute("sandbox") == "allow-scripts allow-same-origin allow-forms allow-popups"
+            # The preview is another origin: it cannot read the Studio DOM, the token, or Studio responses.
+            probe = frame.evaluate("""async studio => {
+              const result = {};
+              try { result.parentDocument = String(window.parent.document.documentElement.innerHTML.length); }
+              catch (error) { result.parentDocument = error.name; }
+              try { result.parentConfig = String(window.parent.__UI_FIXER__); }
+              catch (error) { result.parentConfig = error.name; }
+              try { await fetch(studio + '/'); result.corsFetch = 'readable'; }
+              catch (error) { result.corsFetch = error.name; }
+              try { await fetch(studio + '/', {mode: 'no-cors'}); result.noCorsFetch = 'opaque-response'; }
+              catch (error) { result.noCorsFetch = error.name; }
+              try { await fetch(studio + '/api/screens'); result.screens = 'readable'; }
+              catch (error) { result.screens = error.name; }
+              const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+              for (const path of ['/api/upload', '/api/export']) {
+                try {
+                  await fetch(studio + path, {method: 'POST', mode: 'no-cors', headers: {'content-type': 'text/plain'},
+                    body: JSON.stringify({name: 'x.png', dataUrl: png, annotations: []})});
+                } catch (error) {}
+              }
+              result.tokenInPreview = /[0-9a-f]{32}/.test(document.documentElement.outerHTML);
+              return result;
+            }""", config["studio"])
+            assert probe["parentDocument"] == "SecurityError", probe
+            assert probe["parentConfig"] == "SecurityError", probe
+            assert probe["corsFetch"] == "TypeError", probe
+            assert probe["noCorsFetch"] == "TypeError", probe
+            assert probe["screens"] == "TypeError", probe
+            assert probe["tokenInPreview"] is False, probe
+            out_dir = Path(output.name)
+            uploads = out_dir / "uploads"
+            assert not uploads.exists() or not any(uploads.iterdir()), list(uploads.iterdir())
+            assert not (out_dir / "feedback.json").exists() and not (out_dir / "rounds").exists()
+            for path in ("/", "/api/screens"):
+                try:
+                    request = urllib.request.Request(config["studio"] + path, headers={"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "cors"})
+                    urllib.request.urlopen(request)
+                    raise AssertionError(f"cross-site GET {path} should be refused")
+                except urllib.error.HTTPError as error:
+                    assert error.code == 403, (path, error.code)
+            # The probe deliberately triggered CORS/CORP/403 console errors; anything after must be clean.
+            page.wait_for_timeout(100)
+            errors.clear()
+            frame.evaluate("""() => {
+              const button = document.querySelector('.primary-button');
               button.addEventListener('click', () => button.setAttribute('data-e2e-clicked', 'yes'));
             }""")
             page.frame_locator("#liveFrame").locator(".primary-button").click()
             assert page.frame_locator("#liveFrame").locator(".primary-button").get_attribute("data-e2e-clicked") == "yes"
+            # Focus is inside the preview, so A/I reach the Studio through the bridge.
             page.keyboard.press("a")
-            assert "active" in page.locator('[data-live-mode="annotate"]').get_attribute("class")
+            page.wait_for_function("() => document.querySelector('[data-live-mode=\"annotate\"]').classList.contains('active')")
             page.keyboard.press("i")
-            assert "active" in page.locator('[data-live-mode="interact"]').get_attribute("class")
+            page.wait_for_function("() => document.querySelector('[data-live-mode=\"interact\"]').classList.contains('active')")
             click_live_element(page, ".primary-button")
             markdown = export_markdown(page)
             assert "- Selector:" in markdown and "button" in markdown
             assert not errors, errors
-            print("R3 PASS: local HTML, interact/annotate, DOM selector export; 0 browser errors")
+            print("R3 PASS: 2-origin boundary (no parent DOM/token/fetch/POST from preview), local HTML, interact/annotate, cross-origin snap export; 0 browser errors")
         finally:
             page.close()
             stop_studio(proc, output)
@@ -700,6 +878,9 @@ def run_e2e():
         run_motion_review_e2e(browser)
         run_wheel_pan_e2e(browser)
         run_optical_polish_e2e(browser)
+        run_persistence_e2e(browser)
+        if RUNTIME != "bun":
+            run_bun_smoke_e2e(browser)
 
         # R4: loopback proxy, same-origin POST, route navigation, and redirect block.
         upstream = start_upstream()
@@ -708,10 +889,21 @@ def run_e2e():
         errors = attach_error_checks(page)
         try:
             page.goto(url, wait_until="load")
-            page.locator("#liveFrame").wait_for(state="visible")
+            wait_bridge(page)
+            preview_origin = page.evaluate("window.__UI_FIXER__.previewOrigin")
             frame = page.frame_locator("#liveFrame")
             frame.locator("#api-result").get_by_text(re.compile("POST:ping;ORIGIN:http://127.0.0.1:")).wait_for()
+            assert page.locator("#liveFrame").evaluate("(f) => new URL(f.src).origin") == preview_origin
             assert page.locator("#liveFrame").evaluate("(f) => new URL(f.src).pathname") == "/"
+            # The X-Frame-Options/frame-ancestors of the upstream are replaced, and the bridge is injected.
+            with urllib.request.urlopen(preview_origin + "/") as response:
+                assert response.headers.get("X-Frame-Options") is None
+                csp = response.headers.get("Content-Security-Policy") or ""
+                assert "frame-ancestors 'none'" not in csp and url.rstrip("/") in csp, csp
+                assert b"__ui-fixer-bridge__.js" in response.read()
+            # SPA navigation inside the preview is reported back over postMessage.
+            live_frame(page).evaluate("() => history.pushState({}, '', '/spa-route?tab=1')")
+            page.wait_for_function("() => document.querySelector('#routeInput').value === '/spa-route?tab=1'")
             page.locator("#routeInput").fill("/page2")
             page.locator("#routeInput").press("Enter")
             frame.get_by_role("heading", name="Live page two").wait_for()
@@ -722,12 +914,12 @@ def run_e2e():
                 page.wait_for_timeout(40)
                 route_origin = page.locator("#liveFrame").evaluate("(f) => new URL(f.src).origin")
                 route_path = page.locator("#liveFrame").evaluate("(f) => new URL(f.src).pathname")
-                assert route_origin == page.evaluate("location.origin") and route_path == "/page2"
+                assert route_origin == preview_origin and route_path == "/page2", (route_origin, route_path)
             page.locator("#routeInput").fill("/page2")
             page.locator("#routeInput").press("Enter")
             page.wait_for_function("() => document.querySelector('#routeInput').value === '/page2'")
             try:
-                urllib.request.urlopen(f"http://127.0.0.1:{page.locator('#liveFrame').evaluate('(f) => new URL(f.src).port')}/redirect")
+                urllib.request.urlopen(preview_origin + "/redirect")
                 raise AssertionError("external redirect should have been rejected")
             except urllib.error.HTTPError as error:
                 assert error.code == 403
@@ -737,7 +929,7 @@ def run_e2e():
             assert "- Route: /page2" in markdown
             assert "- Selector:" in markdown
             assert not errors, errors
-            print("R4 PASS: proxy assets/POST/route, external redirect blocked, route+selector export; 0 browser errors")
+            print("R4 PASS: preview-origin proxy assets/POST/route, pushState sync, XFO/CSP rewrite, external redirect blocked, route+selector export; 0 browser errors")
         finally:
             page.close()
             stop_studio(proc, output)
@@ -747,7 +939,7 @@ def run_e2e():
         # R5 and R6: static srcdoc, file://, responsive EN/JA, and PNG compatibility.
         static_path = ROOT / "tests" / "prototype-static.html"
         subprocess.run(
-            ["bun", "run", "src/cli.ts", "--html", "examples/demo/01_dashboard.html", "--build-static", str(static_path)],
+            [RUNTIME, CLI, "--html", "examples/demo/01_dashboard.html", "--build-static", str(static_path)],
             cwd=ROOT,
             check=True,
             capture_output=True,
@@ -758,7 +950,8 @@ def run_e2e():
         errors = attach_error_checks(page)
         try:
             page.goto(static_path.as_uri(), wait_until="load")
-            page.locator("#liveFrame").wait_for(state="visible")
+            wait_bridge(page)
+            assert page.locator("#liveFrame").get_attribute("sandbox") == "allow-scripts"
             click_live_element(page, ".primary-button")
             markdown = export_markdown(page)
             assert "- Selector:" in markdown

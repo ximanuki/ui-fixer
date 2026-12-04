@@ -15,15 +15,21 @@ import {
   PathError,
   renderIndex,
   type RunningServer,
+  adjustPreviewCsp,
+  injectIntoHtml,
+  isSupportedNode,
+  nextRoundNumber,
+  parseRequestHead,
+  rewriteUpgradeHead,
   startServer,
   UsageError,
   validateLoopbackUrl,
   VERSION,
-} from "../src/cli.ts";
+} from "../src/cli.mjs";
 import { captureWithElements, clampFrame, extractDomElements, mapDomElement } from "../adapters/playwright-elements.mjs";
 import { buildMarkdown, getTags, KIND_LABELS } from "../public/format.js";
 
-const SCRIPT = join(import.meta.dir, "../src/cli.ts");
+const SCRIPT = join(import.meta.dir, "../src/cli.mjs");
 
 // ---------------------------------------------------------------- fixtures
 
@@ -92,7 +98,7 @@ function trySymlinkFile(target: string, link: string): boolean {
   }
 }
 
-beforeAll(() => {
+beforeAll(async () => {
   root = realpathSync(mkdtempSync(join(tmpdir(), "ui-fixer-test-")));
   dir = join(root, "shots");
   out = join(root, "session");
@@ -128,11 +134,11 @@ beforeAll(() => {
       annotations: [{ id: "a1", n: 1, screenId: "dir:02_plain.png", kind: "pin", rect: [5, 6, 0, 0], comment: "old" }],
     }),
   );
-  server = startServer({ dir, out, title: "Test Fixer", port: 0, open: false, buildStatic: null, lang: "en", langExplicit: false });
+  server = await startServer({ dir, out, title: "Test Fixer", port: 0, open: false, buildStatic: null, lang: "en", langExplicit: false });
 });
 
-afterAll(() => {
-  server?.stop();
+afterAll(async () => {
+  await server?.stop();
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -248,7 +254,10 @@ describe("arguments", () => {
     expect(() => parseArgs(["--dir", "a", "--lang", "fr"])).toThrow(UsageError);
     expect(parseArgs(["--version"]).version).toBe(true);
     expect(parseArgs(["-v"]).version).toBe(true);
-    expect(VERSION).toBe("0.1.0");
+    expect(VERSION).toBe("0.2.0");
+    expect(parseArgs(["--dir", "a", "--preview-port", "4101"]).previewPort).toBe(4101);
+    expect(() => parseArgs(["--dir", "a", "--port", "4100", "--preview-port", "4100"])).toThrow(UsageError);
+    expect(() => parseArgs(["--dir", "a", "--preview-port", "x"])).toThrow(UsageError);
   });
 
   test("invalid source paths exit cleanly with status 2", async () => {
@@ -381,7 +390,14 @@ describe("repository hygiene", () => {
     const repository = resolve(import.meta.dir, "..");
     const packageJson = JSON.parse(readFileSync(join(repository, "package.json"), "utf8"));
     expect(packageJson.dependencies).toEqual({});
-    const indexEntry = execFileSync("git", ["ls-files", "-s", "src/cli.ts"], { cwd: repository }).toString("utf8");
+    expect(existsSync(join(repository, "src/cli.ts"))).toBe(false);
+    expect(packageJson.type).toBe("module");
+    expect(packageJson.version).toBe("0.2.0");
+    expect(packageJson.bin["ui-fixer"]).toBe("./src/cli.mjs");
+    expect(packageJson.engines).toEqual({ node: ">=22.18.0", bun: ">=1.1.0" });
+    expect(Object.keys(packageJson.exports)).toEqual(expect.arrayContaining([".", "./format", "./adapters/playwright-elements"]));
+    expect(readFileSync(SCRIPT, "utf8").startsWith("#!/usr/bin/env node\n// @ts-check\n")).toBe(true);
+    const indexEntry = execFileSync("git", ["ls-files", "-s", "src/cli.mjs"], { cwd: repository }).toString("utf8");
     expect(indexEntry.startsWith("100755 ")).toBe(true);
     if (process.platform !== "win32") {
       expect(statSync(SCRIPT).mode & 0o777).toBe(0o755);
@@ -679,14 +695,14 @@ describe("server", () => {
     expect(JSON.parse(readFileSync(join(out, "feedback.json"), "utf8")).lang).toBe("en");
   });
 
-  test("serves local HTML pages and contained relative assets", async () => {
+  test("serves local HTML pages and contained relative assets on PreviewPort only", async () => {
     const htmlDir = join(root, "html-prototype");
     mkdirSync(join(htmlDir, "assets"), { recursive: true });
     mkdirSync(join(htmlDir, "looks.html"));
-    writeFileSync(join(htmlDir, "index.html"), '<!doctype html><link rel="stylesheet" href="assets/site.css"><button>Save</button>');
+    writeFileSync(join(htmlDir, "index.html"), '<!doctype html><html><head><title>P</title></head><body><link rel="stylesheet" href="assets/site.css"><button>Save</button></body></html>');
     writeFileSync(join(htmlDir, "assets", "site.css"), "button{color:green}");
-    const localServer = startServer({
-      ...parseArgs(["--dir", htmlDir, "--no-open"]),
+    const localServer = await startServer({
+      ...parseArgs(["--dir", htmlDir, "--out", join(root, "html-prototype-session"), "--no-open"]),
       port: 0,
     });
     try {
@@ -694,17 +710,27 @@ describe("server", () => {
       const screen = listing.screens.find((item: { kind: string }) => item.kind === "html");
       expect(screen.name).toBe("index.html");
       expect(screen.width).toBe(1440);
-      const page = await fetch(new URL(screen.url, localServer.url));
+      expect(screen.url).toBe("/__ui-fixer__/local/index.html");
+      // Studio never serves preview content.
+      expect((await fetch(new URL(screen.url, localServer.url))).status).toBe(404);
+      expect((await fetch(new URL("/local/index.html", localServer.url))).status).toBe(404);
+      const page = await fetch(localServer.previewOrigin + screen.url);
       expect(page.status).toBe(200);
-      expect(await page.text()).toContain("Save");
-      const css = await fetch(new URL("/__ui-fixer__/local/assets/site.css", localServer.url));
+      const pageHtml = await page.text();
+      expect(pageHtml).toContain("Save");
+      expect(pageHtml).toContain(`<head><script src="/__ui-fixer-bridge__.js" data-studio-origin="${localServer.studioOrigin}"></script><title>`);
+      expect(pageHtml).not.toContain(localServer.token);
+      expect(page.headers.get("x-frame-options")).toBeNull();
+      expect(page.headers.get("content-security-policy")).toBe(`frame-ancestors ${localServer.studioOrigin} http://localhost:${localServer.port}`);
+      expect((await fetch(localServer.previewOrigin + "/local/index.html")).status).toBe(200);
+      const css = await fetch(localServer.previewOrigin + "/__ui-fixer__/local/assets/site.css");
       expect(css.status).toBe(200);
       expect(css.headers.get("content-type")).toContain("text/css");
       expect(await css.text()).toContain("color:green");
-      expect((await fetch(new URL("/__ui-fixer__/local/looks.html", localServer.url))).status).toBe(400);
-      expect((await fetch(new URL("/__ui-fixer__/local/%2e%2e/secret.txt", localServer.url))).status).toBeGreaterThanOrEqual(400);
+      expect((await fetch(localServer.previewOrigin + "/__ui-fixer__/local/looks.html")).status).toBe(400);
+      expect((await fetch(localServer.previewOrigin + "/__ui-fixer__/local/%2e%2e/secret.txt")).status).toBeGreaterThanOrEqual(400);
     } finally {
-      localServer.stop();
+      await localServer.stop();
     }
   });
 
@@ -713,7 +739,7 @@ describe("server", () => {
     mkdirSync(join(externalRoot, "assets"), { recursive: true });
     writeFileSync(join(externalRoot, "external.html"), '<link rel="stylesheet" href="assets/external.css"><button>External</button>');
     writeFileSync(join(externalRoot, "assets", "external.css"), "button{color:purple}");
-    const localServer = startServer({
+    const localServer = await startServer({
       ...parseArgs(["--dir", dir, "--html", join(externalRoot, "external.html"), "--out", join(root, "combined-session")]),
       port: 0,
     });
@@ -721,17 +747,19 @@ describe("server", () => {
       const listing = await (await fetch(new URL("/api/screens", localServer.url))).json();
       const screen = listing.screens.find((item: { id: string }) => item.id === "html:external.html");
       expect(screen).toBeDefined();
-      const page = await fetch(new URL(screen.url, localServer.url));
-      expect(await page.text()).toContain("External");
-      const css = await fetch(new URL("/__ui-fixer__/local/assets/external.css", localServer.url));
+      const page = await fetch(localServer.previewOrigin + screen.url);
+      const text = await page.text();
+      expect(text).toContain("External");
+      expect(text.startsWith('<script src="/__ui-fixer-bridge__.js"')).toBe(true);
+      const css = await fetch(localServer.previewOrigin + "/__ui-fixer__/local/assets/external.css");
       expect(css.status).toBe(200);
       expect(await css.text()).toContain("color:purple");
     } finally {
-      localServer.stop();
+      await localServer.stop();
     }
   });
 
-  test("proxies loopback requests, rewrites origin, and blocks external redirects", async () => {
+  test("proxies loopback requests on PreviewPort, rewrites origin, injects the bridge, and blocks external redirects", async () => {
     let receivedOrigin: string | null = null;
     let receivedToken: string | null = null;
     const upstream = Bun.serve({
@@ -751,34 +779,47 @@ describe("server", () => {
             headers: { location: `http://127.0.0.1:${upstream.port}//evil.example/foo` },
           });
         }
-        if (path === "/page2") return new Response("<h1>Page 2</h1>", {
+        if (path === "/redirect-local") return new Response(null, { status: 302, headers: { location: `http://127.0.0.1:${upstream.port}/page2?x=1` } });
+        if (path === "/page2") return new Response("<!doctype html><html><head><title>Two</title></head><body><h1>Page 2</h1></body></html>", {
           headers: {
             "content-type": "text/html",
             "x-frame-options": "DENY",
             "content-security-policy": "default-src 'self'; frame-ancestors 'none'; script-src 'self'",
           },
         });
+        if (path === "/strict") return new Response("<html><head></head><body>strict</body></html>", {
+          headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": "script-src 'nonce-abc123' 'strict-dynamic'" },
+        });
         return new Response("upstream");
       },
     });
-    const proxy = startServer({
-      ...parseArgs([`--url`, `http://127.0.0.1:${upstream.port}`, "--no-open"]),
+    const proxy = await startServer({
+      ...parseArgs([`--url`, `http://127.0.0.1:${upstream.port}`, "--out", join(root, "proxy-session"), "--no-open"]),
       port: 0,
     });
     try {
-      expect(proxy.url).toContain("/__ui-fixer__/");
-      expect((await fetch(new URL("/page2", proxy.url), { headers: { host: "elsewhere.example" } })).status).toBe(403);
-      const redirectStudio = await fetch(new URL("/__ui-fixer__", proxy.url), { redirect: "manual" });
-      expect(redirectStudio.status).toBe(302);
-      expect(redirectStudio.headers.get("location")).toBe("/__ui-fixer__/");
-      const page = await fetch(new URL("/page2", proxy.url));
-      expect(await page.text()).toContain("Page 2");
+      expect(proxy.url).toBe(`http://127.0.0.1:${proxy.port}/`);
+      expect(proxy.previewPort).not.toBe(proxy.port);
+      const preview = proxy.previewOrigin;
+      // Studio does not proxy anything.
+      expect((await fetch(new URL("/page2", proxy.url))).status).toBe(404);
+      expect((await fetch(new URL("/page2", preview), { headers: { host: "elsewhere.example" } })).status).toBe(403);
+      const page = await fetch(new URL("/page2", preview));
+      const pageHtml = await page.text();
+      expect(pageHtml).toContain("Page 2");
+      expect(pageHtml).toContain(`<head><script src="/__ui-fixer-bridge__.js" data-studio-origin="${proxy.studioOrigin}"></script><title>Two`);
+      expect(pageHtml).not.toContain(proxy.token);
       expect(page.headers.get("x-frame-options")).toBeNull();
-      expect(page.headers.get("content-security-policy")).not.toContain("frame-ancestors");
-      const postResult = await fetch(new URL("/api/ping", proxy.url), {
+      expect(page.headers.get("content-security-policy")).toBe(`default-src 'self'; script-src 'self'; frame-ancestors ${proxy.studioOrigin} http://localhost:${proxy.port}`);
+      const strict = await fetch(new URL("/strict", preview));
+      expect(await strict.text()).toContain('data-studio-origin="' + proxy.studioOrigin + '" nonce="abc123"></script>');
+      const localRedirect = await fetch(new URL("/redirect-local", preview), { redirect: "manual" });
+      expect(localRedirect.status).toBe(302);
+      expect(localRedirect.headers.get("location")).toBe("/page2?x=1");
+      const postResult = await fetch(new URL("/api/ping", preview), {
         method: "POST",
         headers: {
-          origin: `http://127.0.0.1:${proxy.port}`,
+          origin: preview,
           "x-ui-fixer-token": "never-forward",
           "content-type": "text/plain",
         },
@@ -787,10 +828,10 @@ describe("server", () => {
       expect(await postResult.json()).toEqual({ method: "POST", body: "payload" });
       expect(receivedOrigin).toBe(`http://127.0.0.1:${upstream.port}`);
       expect(receivedToken).toBeNull();
-      const blocked = await fetch(new URL("/redirect", proxy.url), { redirect: "manual" });
+      const blocked = await fetch(new URL("/redirect", preview), { redirect: "manual" });
       expect(blocked.status).toBe(403);
       expect(await blocked.json()).toEqual({ error: "upstream redirect outside loopback target blocked" });
-      const blockedProtocolRelative = await fetch(new URL("/redirect-protocol-relative", proxy.url), { redirect: "manual" });
+      const blockedProtocolRelative = await fetch(new URL("/redirect-protocol-relative", preview), { redirect: "manual" });
       expect(blockedProtocolRelative.status).toBe(403);
       expect(await blockedProtocolRelative.json()).toEqual({ error: "upstream redirect outside loopback target blocked" });
       let victimHit = false;
@@ -803,24 +844,24 @@ describe("server", () => {
         },
       });
       try {
-        const raw = await rawRequest(proxy.port, `//127.0.0.1:${victim.port}/ssrf-hit`);
+        const raw = await rawRequest(proxy.previewPort, `//127.0.0.1:${victim.port}/ssrf-hit`);
         const status = Number(/^HTTP\/1\.1 (\d{3})/.exec(raw)?.[1] || 0);
         expect(status).toBeGreaterThanOrEqual(400);
         expect(victimHit).toBe(false);
       } finally {
         victim.stop(true);
       }
-      const deadUpstream = startServer({
-        ...parseArgs(["--url", "http://127.0.0.1:1", "--no-open"]),
+      const deadUpstream = await startServer({
+        ...parseArgs(["--url", "http://127.0.0.1:1", "--out", join(root, "dead-session"), "--no-open"]),
         port: 0,
       });
       try {
-        expect((await fetch(new URL("/never", deadUpstream.url))).status).toBe(502);
+        expect((await fetch(new URL("/never", deadUpstream.previewOrigin))).status).toBe(502);
       } finally {
-        deadUpstream.stop();
+        await deadUpstream.stop();
       }
     } finally {
-      proxy.stop();
+      await proxy.stop();
       upstream.stop(true);
     }
   });
@@ -1029,7 +1070,7 @@ describe("--build-static", () => {
     const emptyDir = join(root, "empty-shots");
     const emptyOut = join(root, "empty-session");
     mkdirSync(emptyDir, { recursive: true });
-    const emptyServer = startServer({
+    const emptyServer = await startServer({
       dir: emptyDir,
       out: emptyOut,
       title: "Empty",
@@ -1044,7 +1085,7 @@ describe("--build-static", () => {
       expect(res.status).toBe(200);
       expect((await res.json()).screens).toEqual([]);
     } finally {
-      emptyServer.stop();
+      await emptyServer.stop();
     }
     const target = join(root, "empty-static.html");
     const proc = Bun.spawn([process.execPath, "run", SCRIPT, "--dir", emptyDir, "--build-static", target], {
@@ -1067,7 +1108,7 @@ describe("version flags", () => {
       const proc = Bun.spawn([process.execPath, "run", SCRIPT, flag], { stdout: "pipe", stderr: "pipe" });
       const output = await new Response(proc.stdout).text();
       expect(await proc.exited).toBe(0);
-      expect(output.trim()).toBe("ui-fixer 0.1.0");
+      expect(output.trim()).toBe("ui-fixer 0.2.0");
     }
   });
 });
@@ -1077,6 +1118,7 @@ describe("static assets", () => {
     const html = readFileSync(join(import.meta.dir, "../public/index.html"), "utf8").replace(/\r\n/g, "\n");
     const css = readFileSync(join(import.meta.dir, "../public/style.css"), "utf8").replace(/\r\n/g, "\n");
     const app = readFileSync(join(import.meta.dir, "../public/app.js"), "utf8").replace(/\r\n/g, "\n");
+    const bridge = readFileSync(join(import.meta.dir, "../public/preview-bridge.js"), "utf8").replace(/\r\n/g, "\n");
     expect(html).toContain('name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"');
     expect(html).toContain('rel="icon"');
     expect(html).toContain('id="tabletFit"');
@@ -1115,11 +1157,15 @@ describe("static assets", () => {
     expect(css).toContain("grid-template-columns: repeat(6, minmax(0, 1fr));");
     expect(css).toContain(".dock-tool span,\n  .dock-tool.tool [data-i18n] {\n    display: block;");
     expect(css).toContain(".popover-kind {\n  white-space: nowrap;\n  flex: none;");
-    for (const helper of ["normalizeWheelDelta", "panCanvasByWheel", "canScrollInDirection", "shouldLetPrototypeScroll", "setStableLabel", "stabilizeCompoundButton", "setLocalizedText", "initStableI18nWidths"]) {
+    for (const helper of ["normalizeWheelDelta", "panCanvasByWheel", "setStableLabel", "stabilizeCompoundButton", "setLocalizedText", "initStableI18nWidths"]) {
       expect(app).toContain(`function ${helper}(`);
     }
+    // Wheel-vs-scroll decisions now run inside the preview origin (the Studio cannot read that DOM).
+    for (const helper of ["normalizeWheelDelta", "canScrollInDirection", "shouldLetPrototypeScroll", "extractMotionInfo", "liveSelector"]) {
+      expect(bridge).toContain(`function ${helper}(`);
+    }
     expect(app).toContain('initStableI18nWidths();');
-    expect(app).toContain('doc.addEventListener("wheel", function (event)');
+    expect(bridge).toContain('document.addEventListener("wheel", function (event)');
     expect(css).toContain("@media (max-height: 500px)");
     expect(css).toContain("@media (max-width: 720px) and (max-height: 500px)");
     if (process.platform !== "win32") {
@@ -1129,7 +1175,7 @@ describe("static assets", () => {
 
   test("parse cleanly as browser/adapter JavaScript with Bun.Transpiler", () => {
     const transpiler = new Bun.Transpiler({ loader: "js" });
-    for (const rel of ["../public/app.js", "../public/format.js", "../adapters/playwright-elements.mjs"]) {
+    for (const rel of ["../public/app.js", "../public/format.js", "../public/preview-bridge.js", "../adapters/playwright-elements.mjs"]) {
       const code = readFileSync(join(import.meta.dir, rel), "utf8");
       expect(() => transpiler.transformSync(code)).not.toThrow();
     }
@@ -1146,5 +1192,469 @@ describe("static assets", () => {
       const text = readFileSync(resolve(import.meta.dir, "..", file), "utf8");
       expect(emoji.test(text)).toBe(false);
     }
+  });
+});
+
+// ---------------------------------------------------------------- v0.2.0: dual runtime & 2-origin split
+
+/** Minimal raw WebSocket client over node:net so the test controls every handshake header. */
+async function wsHandshake(
+  port: number,
+  path: string,
+  headers: Record<string, string>,
+  send?: string,
+): Promise<{ head: string; frames: string[] }> {
+  const { connect } = await import("node:net");
+  return await new Promise((resolve, reject) => {
+    const socket = connect(port, "127.0.0.1");
+    let buffer = Buffer.alloc(0);
+    let head = "";
+    const frames: string[] = [];
+    let sent = false;
+    const finish = () => {
+      socket.destroy();
+      resolve({ head, frames });
+    };
+    const timer = setTimeout(finish, 3000);
+    socket.on("connect", () => {
+      const hostLine = "Host" in headers ? [] : [`Host: 127.0.0.1:${port}`];
+      const lines = [`GET ${path} HTTP/1.1`, ...hostLine, "Upgrade: websocket", "Connection: Upgrade", "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==", "Sec-WebSocket-Version: 13"];
+      for (const [key, value] of Object.entries(headers)) lines.push(`${key}: ${value}`);
+      socket.write(`${lines.join("\r\n")}\r\n\r\n`);
+    });
+    socket.on("data", (chunk) => {
+      buffer = Buffer.concat([buffer, chunk]);
+      if (!head) {
+        const end = buffer.indexOf("\r\n\r\n");
+        if (end < 0) return;
+        head = buffer.subarray(0, end).toString("latin1");
+        buffer = buffer.subarray(end + 4);
+        if (!head.startsWith("HTTP/1.1 101")) {
+          clearTimeout(timer);
+          return finish();
+        }
+      }
+      while (buffer.length >= 2) {
+        const length = buffer[1] & 0x7f;
+        if (length >= 126 || buffer.length < 2 + length) break;
+        frames.push(buffer.subarray(2, 2 + length).toString("utf8"));
+        buffer = buffer.subarray(2 + length);
+      }
+      if (send && !sent && frames.length >= 1) {
+        sent = true;
+        const payload = Buffer.from(send);
+        const mask = Buffer.from([1, 2, 3, 4]);
+        const masked = Buffer.from(payload.map((byte, index) => byte ^ mask[index % 4]));
+        socket.write(Buffer.concat([Buffer.from([0x81, 0x80 | payload.length]), mask, masked]));
+      }
+      if ((!send && frames.length >= 1) || (send && frames.length >= 2)) {
+        clearTimeout(timer);
+        finish();
+      }
+    });
+    socket.on("error", (error) => {
+      clearTimeout(timer);
+      if (head) finish();
+      else reject(error);
+    });
+    socket.on("close", () => {
+      clearTimeout(timer);
+      resolve({ head, frames });
+    });
+  });
+}
+
+describe("runtime", () => {
+  test("Node version guard accepts >= 22.18.0 only", () => {
+    expect(isSupportedNode("22.18.0")).toBe(true);
+    expect(isSupportedNode("v24.1.0")).toBe(true);
+    expect(isSupportedNode("26.0.0")).toBe(true);
+    expect(isSupportedNode("22.17.9")).toBe(false);
+    expect(isSupportedNode("20.19.0")).toBe(false);
+  });
+
+  test("CLI runs on Bun without warnings and the source has no Bun-only APIs", async () => {
+    const proc = Bun.spawn([process.execPath, SCRIPT, "--version"], { stdout: "pipe", stderr: "pipe" });
+    expect(await proc.exited).toBe(0);
+    expect((await new Response(proc.stdout).text()).trim()).toBe("ui-fixer 0.2.0");
+    expect((await new Response(proc.stderr).text()).trim()).toBe("");
+    const source = readFileSync(SCRIPT, "utf8");
+    for (const banned of ["Bun.", "import.meta.dir)", "import.meta.dir,", "require(\"../public/format.js\") as"]) {
+      expect(source.includes(banned), banned).toBe(false);
+    }
+    expect(source).toContain("createRequire(import.meta.url)");
+    expect(source).toContain("process.argv.slice(2)");
+    expect(source).toContain('from "node:http"');
+  });
+});
+
+describe("2-origin security boundary", () => {
+  test("Studio and Preview listen on distinct loopback ports", () => {
+    expect(server.studioOrigin).toBe(`http://127.0.0.1:${server.port}`);
+    expect(server.previewOrigin).toBe(`http://127.0.0.1:${server.previewPort}`);
+    expect(server.previewPort).toBeGreaterThan(0);
+    expect(server.previewPort).not.toBe(server.port);
+  });
+
+  test("Studio GET / pins previewOrigin in CONFIG and CSP", async () => {
+    const res = await fetch(server.url);
+    const csp = res.headers.get("content-security-policy") ?? "";
+    expect(csp).toContain(`frame-src 'self' blob: ${server.previewOrigin}`);
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(res.headers.get("x-frame-options")).toBe("DENY");
+    expect(res.headers.get("cross-origin-resource-policy")).toBe("same-origin");
+    const html = await res.text();
+    expect(html).toContain(`"previewOrigin":"${server.previewOrigin}"`);
+    const viaLocalhost = await (await fetch(server.url, { headers: { host: `localhost:${server.port}` } })).text();
+    expect(viaLocalhost).toContain(`"previewOrigin":"http://localhost:${server.previewPort}"`);
+  });
+
+  test("Studio does not expose preview routes and Preview never exposes Studio routes or the token", async () => {
+    for (const path of ["/__ui-fixer-bridge__.js", "/__ui-fixer__/local/x.html", "/local/x.html", "/some/app/route"]) {
+      expect((await fetch(new URL(path, server.url))).status, path).toBe(404);
+    }
+    for (const path of ["/", "/index.html", "/app.js", "/format.js", "/style.css", "/api/screens", "/api/image/dir/01_main.png"]) {
+      const res = await fetch(server.previewOrigin + path);
+      expect(res.status, path).toBe(404);
+      expect(await res.text()).not.toContain(server.token);
+    }
+    for (const path of ["/api/export", "/api/upload"]) {
+      const res = await fetch(server.previewOrigin + path, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-ui-fixer-token": server.token },
+        body: JSON.stringify({ annotations: [] }),
+      });
+      expect(res.status, path).toBe(404);
+      expect(await res.text()).not.toContain(server.token);
+    }
+    const bridge = await fetch(server.previewOrigin + "/__ui-fixer-bridge__.js");
+    expect(bridge.status).toBe(200);
+    expect(bridge.headers.get("content-type")).toContain("text/javascript");
+    expect(await bridge.text()).not.toContain(server.token);
+    // Preview enforces its own Host allowlist (the Studio port is not a valid Host there).
+    expect((await fetch(server.previewOrigin + "/__ui-fixer-bridge__.js", { headers: { host: `127.0.0.1:${server.port}` } })).status).toBe(403);
+    expect((await fetch(server.previewOrigin + "/__ui-fixer-bridge__.js", { headers: { host: `localhost:${server.previewPort}` } })).status).toBe(200);
+  });
+
+  test("Studio POST rejects the preview Origin and Sec-Fetch-Site cross-site / same-site", async () => {
+    const body = { name: "x.png", dataUrl: pngDataUrl(4, 4) };
+    expect((await post("/api/upload", body, server.token, { origin: server.previewOrigin })).status).toBe(403);
+    expect((await post("/api/export", { annotations: [] }, server.token, { origin: server.previewOrigin })).status).toBe(403);
+    for (const site of ["cross-site", "same-site", "none"]) {
+      expect((await post("/api/upload", body, server.token, { "sec-fetch-site": site, origin: server.studioOrigin })).status, site).toBe(403);
+    }
+    const ok = await post("/api/upload", body, server.token, { "sec-fetch-site": "same-origin", origin: server.studioOrigin });
+    expect(ok.status).toBe(200);
+    const viaLocalhost = await post("/api/upload", body, server.token, { "sec-fetch-site": "same-origin", origin: `http://localhost:${server.port}` });
+    expect(viaLocalhost.status).toBe(200);
+  });
+
+  test("Studio refuses cross-origin subresource reads but allows top-level navigation", async () => {
+    const read = await fetch(new URL("/api/screens", server.url), { headers: { "sec-fetch-site": "same-site", "sec-fetch-mode": "cors" } });
+    expect(read.status).toBe(403);
+    const page = await fetch(server.url, { headers: { "sec-fetch-site": "same-site", "sec-fetch-mode": "no-cors" } });
+    expect(page.status).toBe(403);
+    // Even refusals carry CORP same-origin, so a no-cors load from the preview port gets no opaque body.
+    for (const response of [read, page]) {
+      expect(response.headers.get("cross-origin-resource-policy")).toBe("same-origin");
+      expect(response.headers.get("x-frame-options")).toBe("DENY");
+    }
+    const navigate = await fetch(server.url, { headers: { "sec-fetch-site": "cross-site", "sec-fetch-mode": "navigate" } });
+    expect(navigate.status).toBe(200);
+  });
+
+  test("request bodies over 256 MiB are refused with HTTP 413", async () => {
+    const raw = await new Promise<string>((resolve, reject) => {
+      let data = "";
+      Bun.connect({
+        hostname: "127.0.0.1",
+        port: server.port,
+        socket: {
+          open(socket) {
+            socket.write(`POST /api/export HTTP/1.1\r\nHost: 127.0.0.1:${server.port}\r\nContent-Type: application/json\r\nContent-Length: ${300 * 1024 * 1024}\r\nX-UI-Fixer-Token: ${server.token}\r\n\r\n{}`);
+          },
+          data(_socket, chunk) {
+            data += chunk.toString();
+            if (data.includes("\r\n\r\n")) _socket.end();
+          },
+          close() {
+            resolve(data);
+          },
+          error(_socket, error) {
+            reject(error);
+          },
+        },
+      });
+    });
+    expect(raw.startsWith("HTTP/1.1 413")).toBe(true);
+  });
+
+  test("postMessage handlers check both origin and source", () => {
+    const app = readFileSync(join(import.meta.dir, "../public/app.js"), "utf8");
+    const bridge = readFileSync(join(import.meta.dir, "../public/preview-bridge.js"), "utf8");
+    expect(app).not.toContain("contentDocument");
+    expect(app).not.toContain("contentWindow.location");
+    expect(app).toContain("if (!frame || event.source !== frame) return;");
+    expect(app).toContain('if (event.origin !== "null") return;');
+    expect(app).toContain("event.origin !== PREVIEW_ORIGIN");
+    expect(app).toContain('var SANDBOX_STATIC = "allow-scripts";');
+    expect(app).toContain('var SANDBOX_LIVE = "allow-scripts allow-same-origin allow-forms allow-popups";');
+    expect(bridge).toContain("if (event.source !== window.parent) return;");
+    expect(bridge).toContain("if (allowedOrigins.indexOf(event.origin) < 0) return;");
+    expect(bridge).toContain("window.parent.postMessage(message, studioOrigin);");
+    // "*" is used only for the opaque --build-static srcdoc; live previews always pin studioOrigin.
+    expect(bridge.match(/postMessage\(message, "\*"\)/g)).toHaveLength(1);
+    expect(bridge).toContain('if (STATIC) {\n      // The sandboxed srcdoc has an opaque origin and cannot name the parent origin reliably.\n      window.parent.postMessage(message, "*");');
+    const html = readFileSync(join(import.meta.dir, "../public/index.html"), "utf8");
+    expect(html).toContain('<iframe id="liveFrame" class="live-frame" sandbox="allow-scripts" hidden></iframe>');
+  });
+
+  test("CSP and HTML helpers", () => {
+    const origins = ["http://127.0.0.1:1", "http://localhost:1"];
+    expect(adjustPreviewCsp(null, origins)).toEqual({ csp: "frame-ancestors http://127.0.0.1:1 http://localhost:1", nonce: null });
+    expect(adjustPreviewCsp("script-src 'none'; frame-ancestors 'none'", origins).csp).toBe("script-src 'self'; frame-ancestors http://127.0.0.1:1 http://localhost:1");
+    expect(adjustPreviewCsp("default-src https://cdn.example", origins).csp).toBe("default-src https://cdn.example 'self'; frame-ancestors http://127.0.0.1:1 http://localhost:1");
+    expect(adjustPreviewCsp("script-src 'nonce-xyz'", origins).nonce).toBe("xyz");
+    const dynamic = adjustPreviewCsp("script-src 'strict-dynamic' https:", origins);
+    expect(dynamic.nonce).toBeTruthy();
+    expect(dynamic.csp).toContain(`'nonce-${dynamic.nonce}'`);
+    expect(injectIntoHtml("<!DOCTYPE html><html lang=en><head data-x='1'><title>a</title>", "<X>")).toBe("<!DOCTYPE html><html lang=en><head data-x='1'><X><title>a</title>");
+    expect(injectIntoHtml("<!doctype html><p>a", "<X>")).toBe("<!doctype html><X><p>a");
+    expect(injectIntoHtml("<p>$& $' $`</p>", "<X>")).toBe("<X><p>$& $' $`</p>");
+  });
+});
+
+describe("WebSocket HMR relay", () => {
+  test("parses and rewrites upgrade heads", () => {
+    const head = parseRequestHead("GET /hmr?t=1 HTTP/1.1\r\nHost: 127.0.0.1:9\r\nOrigin: http://127.0.0.1:9\r\nX-UI-Fixer-Token: t\r\nSec-WebSocket-Protocol: vite-hmr");
+    expect(head?.target).toBe("/hmr?t=1");
+    const rewritten = rewriteUpgradeHead(head!, new URL("http://localhost:5173"));
+    expect(rewritten).toBe("GET /hmr?t=1 HTTP/1.1\r\nHost: localhost:5173\r\nOrigin: http://localhost:5173\r\nSec-WebSocket-Protocol: vite-hmr\r\n\r\n");
+    expect(parseRequestHead("garbage")).toBeNull();
+    expect(parseRequestHead("GET / HTTP/1.1\r\nbad header")).toBeNull();
+  });
+
+  test("relays Vite / Next.js HMR upgrades to the loopback upstream only", async () => {
+    const upstream = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(request, bunServer) {
+        const url = new URL(request.url);
+        const data = {
+          path: url.pathname + url.search,
+          host: request.headers.get("host"),
+          origin: request.headers.get("origin"),
+          protocol: request.headers.get("sec-websocket-protocol"),
+          token: request.headers.get("x-ui-fixer-token"),
+        };
+        const protocol = request.headers.get("sec-websocket-protocol");
+        const upgraded = protocol
+          ? bunServer.upgrade(request, { data, headers: { "Sec-WebSocket-Protocol": protocol.split(",")[0].trim() } })
+          : bunServer.upgrade(request, { data });
+        if (upgraded) return undefined;
+        return new Response("plain");
+      },
+      websocket: {
+        open(ws) {
+          ws.send(JSON.stringify(ws.data));
+        },
+        message(ws, message) {
+          ws.send(`echo:${message}`);
+        },
+      },
+    });
+    const relay = await startServer({
+      ...parseArgs(["--url", `http://localhost:${upstream.port}/app`, "--out", join(root, "ws-session"), "--no-open"]),
+      port: 0,
+    });
+    try {
+      const vite = await wsHandshake(
+        relay.previewPort,
+        "/?token=abc&x=1",
+        { Origin: relay.previewOrigin, "Sec-WebSocket-Protocol": "vite-hmr", "X-UI-Fixer-Token": relay.token },
+        "ping",
+      );
+      expect(vite.head.startsWith("HTTP/1.1 101")).toBe(true);
+      expect(vite.head.toLowerCase()).toContain("sec-websocket-protocol: vite-hmr");
+      const seen = JSON.parse(vite.frames[0]);
+      expect(seen).toEqual({
+        path: "/?token=abc&x=1",
+        host: `localhost:${upstream.port}`,
+        origin: `http://localhost:${upstream.port}`,
+        protocol: "vite-hmr",
+        token: null,
+      });
+      expect(vite.frames[1]).toBe("echo:ping");
+
+      const next = await wsHandshake(relay.previewPort, "/_next/webpack-hmr?id=1", { Origin: relay.previewOrigin });
+      expect(JSON.parse(next.frames[0]).path).toBe("/_next/webpack-hmr?id=1");
+
+      // A real WebSocket client end to end.
+      const socket = new WebSocket(`ws://127.0.0.1:${relay.previewPort}/_next/hmr`, ["vite-hmr"]);
+      const messages: string[] = [];
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("no websocket echo")), 3000);
+        socket.onmessage = (event) => {
+          messages.push(String(event.data));
+          if (messages.length === 1) socket.send("hello");
+          else {
+            clearTimeout(timer);
+            resolve();
+          }
+        };
+        socket.onerror = () => reject(new Error("websocket error"));
+      });
+      expect(socket.protocol).toBe("vite-hmr");
+      expect(JSON.parse(messages[0]).path).toBe("/_next/hmr");
+      expect(messages[1]).toBe("echo:hello");
+      socket.close();
+
+      const badHost = await wsHandshake(relay.previewPort, "/", { Host: "evil.example" });
+      expect(badHost.head.startsWith("HTTP/1.1 403")).toBe(true);
+      const doubleHost = await wsHandshake(relay.previewPort, "/", { "X-Pad": `1\r\nHost: 127.0.0.1:${relay.previewPort}` });
+      expect(doubleHost.head.startsWith("HTTP/1.1 400")).toBe(true);
+      const protocolRelative = await wsHandshake(relay.previewPort, "//evil.example/hmr", {});
+      expect(protocolRelative.head.startsWith("HTTP/1.1 400")).toBe(true);
+      // The Studio port never relays upgrades.
+      const studio = await wsHandshake(relay.port, "/", {});
+      expect(studio.head.startsWith("HTTP/1.1 101")).toBe(false);
+      // Without --url there is nothing to relay to.
+      const none = await wsHandshake(server.previewPort, "/", {});
+      expect(none.head.startsWith("HTTP/1.1 404")).toBe(true);
+    } finally {
+      await relay.stop();
+      upstream.stop(true);
+    }
+  });
+
+  test("non-loopback upstreams are rejected before any server starts", async () => {
+    for (const target of ["http://10.0.0.1:5173", "http://example.com", "ws://localhost:5173"]) {
+      expect(() => parseArgs(["--url", target])).toThrow(UsageError);
+      await expect(startServer({ url: target, out: join(root, "never") })).rejects.toThrow(UsageError);
+    }
+  });
+});
+
+describe("export rounds, immutable numbering and motion persistence", () => {
+  test("archives sequential rounds while keeping root feedback files", async () => {
+    const roundsRoot = join(root, "rounds-case");
+    const roundsOut = join(roundsRoot, "out");
+    mkdirSync(roundsRoot, { recursive: true });
+    const exporter = await startServer({ dir, out: roundsOut, title: "Rounds", port: 0, open: false, lang: "en", langExplicit: false });
+    const send = (body: unknown) =>
+      fetch(new URL("/api/export", exporter.url), {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-ui-fixer-token": exporter.token, origin: exporter.studioOrigin, "sec-fetch-site": "same-origin" },
+        body: JSON.stringify(body),
+      });
+    try {
+      const annotations = [
+        {
+          id: "a2",
+          n: 2,
+          screenId: "dir:01_main.png",
+          kind: "element",
+          rect: [10, 20, 30, 12],
+          element: { role: "button", label: "Send", selector: "button.send" },
+          motion: "transform 380ms cubic-bezier(0.34, 1.56, 0.64, 1) running 42% · speed=0.25x · frozen",
+          route: "/settings",
+          viewport: "820x1180",
+          comment: "first",
+        },
+        { id: "a5", n: 5, screenId: "dir:02_plain.png", kind: "pin", rect: [3, 4, 0, 0], comment: "second" },
+      ];
+      const first = await send({ annotations, nextN: 7, crops: { a2: pngDataUrl(8, 8) }, images: { "dir:01_main.png": pngDataUrl(120, 80) } });
+      expect(first.status).toBe(200);
+      const firstData = await first.json();
+      expect(firstData.round).toBe(1);
+      expect(firstData.files.round.dir).toBe(join(roundsOut, "rounds", "round-001"));
+      const second = await send({ annotations: annotations.slice(1), nextN: 7 });
+      expect(second.status).toBe(200);
+      expect((await second.json()).round).toBe(2);
+
+      for (const file of ["feedback.json", "feedback.md", "crops/a2.png", "annotated/01_main_annotated.png"]) {
+        expect(statSync(join(roundsOut, "rounds", "round-001", file)).size).toBeGreaterThan(0);
+      }
+      for (const file of ["feedback.json", "feedback.md"]) {
+        expect(statSync(join(roundsOut, "rounds", "round-002", file)).size).toBeGreaterThan(0);
+      }
+      expect(existsSync(join(roundsOut, "rounds", "round-002", "crops"))).toBe(false);
+
+      const archived = JSON.parse(readFileSync(join(roundsOut, "rounds", "round-001", "feedback.json"), "utf8"));
+      expect(archived.round).toBe(1);
+      expect(archived.nextN).toBe(7);
+      expect(archived.annotations.map((a: { n: number }) => a.n)).toEqual([2, 5]);
+      expect(archived.annotations[0].motion).toBe(annotations[0].motion);
+      expect(archived.annotations[0].element.selector).toBe("button.send");
+      expect(archived.paths.crops.a2).toBe(join(roundsOut, "rounds", "round-001", "crops", "a2.png"));
+      const archivedMd = readFileSync(join(roundsOut, "rounds", "round-001", "feedback.md"), "utf8");
+      expect(archivedMd).toContain("Round: 1");
+      expect(archivedMd).toContain("### #2 Element");
+      expect(archivedMd).toContain("### #5 Pin");
+      expect(archivedMd).toContain("cubic-bezier(0.34, 1.56, 0.64, 1)");
+      expect(archivedMd).toContain("- Selector: `button.send`");
+
+      const latest = JSON.parse(readFileSync(join(roundsOut, "feedback.json"), "utf8"));
+      expect(latest.round).toBe(2);
+      expect(latest.annotations.map((a: { n: number }) => a.n)).toEqual([5]);
+      expect(readFileSync(join(roundsOut, "feedback.md"), "utf8")).toContain("Round: 2");
+      expect(nextRoundNumber(join(roundsOut, "rounds"))).toBe(3);
+
+      const listed = await (await fetch(new URL("/api/screens", exporter.url))).json();
+      expect(listed.round).toBe(2);
+      expect(listed.session.nextN).toBe(7);
+    } finally {
+      await exporter.stop();
+    }
+  });
+
+  test("refuses to archive rounds through a symlink that leaves --out", async () => {
+    const caseRoot = join(root, "rounds-symlink");
+    const caseOut = join(caseRoot, "out");
+    const escape = join(caseRoot, "escape");
+    mkdirSync(caseOut, { recursive: true });
+    mkdirSync(escape, { recursive: true });
+    try {
+      symlinkSync(escape, join(caseOut, "rounds"), "dir");
+    } catch {
+      return; // symlinks unavailable (e.g. Windows without privileges)
+    }
+    const exporter = await startServer({ dir, out: caseOut, title: "Rounds", port: 0, open: false, lang: "en", langExplicit: false });
+    try {
+      const res = await fetch(new URL("/api/export", exporter.url), {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-ui-fixer-token": exporter.token },
+        body: JSON.stringify({ annotations: [{ id: "a1", n: 1, screenId: "dir:01_main.png", kind: "pin", rect: [1, 1, 0, 0] }] }),
+      });
+      expect(res.status).toBe(403);
+      expect(existsSync(join(escape, "round-001"))).toBe(false);
+      expect(existsSync(join(caseOut, "feedback.json"))).toBe(false);
+    } finally {
+      await exporter.stop();
+    }
+  });
+
+  test("the Studio keeps numbers immutable and restores motion / selector / route / viewport", () => {
+    const app = readFileSync(join(import.meta.dir, "../public/app.js"), "utf8");
+    expect(app).not.toContain("function renumber(");
+    expect(app).toContain("a.n = state.nextN++;");
+    expect(app).toContain("nextN: state.nextN, annotations: state.annotations");
+    // A reload inside the 250 ms draft debounce must not lose the last edit.
+    expect(app).toContain('window.addEventListener("pagehide"');
+    // Only the handshake may be posted before the bridge reports ready (no target-origin mismatches).
+    expect(app).toContain('if (message.type !== "hello" && !state.bridgeReady) return false;');
+    const load = app.slice(app.indexOf("function loadAnnotations("), app.indexOf("function boot("));
+    for (const field of ["n: Number.isInteger(a.n)", "motion: typeof a.motion", "route: text(a.route", "viewport: text(a.viewport", "restored.selector = selector"]) {
+      expect(load, field).toContain(field);
+    }
+  });
+
+  test("Markdown carries the round when present and stays unchanged otherwise", () => {
+    const screens = [{ id: "s", name: "s.png", width: 10, height: 10 }];
+    const annotations = [{ id: "a1", n: 3, screenId: "s", kind: "pin", rect: [1, 1, 0, 0] }];
+    expect(buildMarkdown({ screens, annotations, round: 4, createdAt: "x" })).toContain("Created: x\nRound: 4\n");
+    expect(buildMarkdown({ lang: "ja", screens, annotations, round: 4, createdAt: "x" })).toContain("作成: x\nラウンド: 4\n");
+    expect(buildMarkdown({ screens, annotations, createdAt: "x" })).not.toContain("Round:");
+    expect(buildMarkdown({ screens, annotations, createdAt: "x" })).toContain("### #3 Pin");
   });
 });

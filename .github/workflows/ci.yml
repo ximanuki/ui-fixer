@@ -4,16 +4,72 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   check:
+    name: ${{ matrix.os }} / node ${{ matrix.node }} + bun latest
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
+        node: ["22.18", "24", "26"]
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
-      - run: bun run check
+      - name: Versions
+        run: node --version && bun --version && npm --version
+      - name: Package metadata (pure ESM, zero dependencies, .mjs bin)
+        run: node -e 'const p=require("./package.json"); if(p.type!=="module"||Object.keys(p.dependencies||{}).length!==0||!p.bin["ui-fixer"]?.endsWith(".mjs")) process.exit(1)'
+      - name: Syntax check
+        run: node --check src/cli.mjs && node --check public/preview-bridge.js && node --check public/app.js && node --check public/format.js
+      - name: CLI runs on both runtimes
+        run: node src/cli.mjs --version && bun src/cli.mjs --version
+      - name: bun test (Bun runtime)
+        run: bun test
+      - name: node --test (Node runtime)
+        run: node --test tests/node/dual-runtime.test.mjs
+      - name: npm pack -> install -> .bin/ui-fixer smoke
+        run: |
+          PKG_TGZ=$(npm pack --silent)
+          TMP_SMOKE=$(mktemp -d)
+          npm --prefix "$TMP_SMOKE" install --no-save "./$PKG_TGZ" >/dev/null
+          "$TMP_SMOKE/node_modules/.bin/ui-fixer" --version
+          rm -rf "$TMP_SMOKE" "./$PKG_TGZ"
+          test ! -e package-lock.json
+
+  e2e:
+    # Headless Chrome coverage (2-origin boundary, cross-origin snap, motion, build-static, rounds).
+    # Informational on Linux until the EN/JA font metrics baseline is confirmed there; the
+    # authoritative run is `python3 tests/interactive-e2e.py` on macOS before release.
+    name: e2e (ubuntu / node 24 + bun latest)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - id: chrome
+        uses: browser-actions/setup-chrome@v1
+      - run: pip install playwright
+      - name: interactive-e2e (Node runtime, Bun smoke included)
+        env:
+          UI_FIXER_CHROME: ${{ steps.chrome.outputs.chrome-path }}
+        run: python3 tests/interactive-e2e.py
