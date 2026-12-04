@@ -1,7 +1,7 @@
 // Zero-dependency Node.js suite (node:test + node:assert/strict) for the dual-runtime CLI.
 //   node --test tests/node/dual-runtime.test.mjs
 import assert from "node:assert/strict";
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, request as httpRequest } from "node:http";
@@ -10,7 +10,7 @@ import { connect, createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import { deflateSync } from "node:zlib";
+import { deflateSync, gunzipSync } from "node:zlib";
 
 const REPO = join(import.meta.dirname, "..", "..");
 const CLI = join(REPO, "src", "cli.mjs");
@@ -577,26 +577,73 @@ describe("--build-static", () => {
   });
 });
 
+// Lists entry names of a .tgz in pure Node (ustar + pax `path`), so no external `tar` is needed.
+// Git Bash's GNU tar on Windows reads `C:\...` as a remote host `C:` and exits with status 2.
+function listTarGz(file) {
+  const data = gunzipSync(readFileSync(file));
+  const field = (block, start, length) => {
+    const text = block.subarray(start, start + length).toString("utf8");
+    const nul = text.indexOf("\0");
+    return nul < 0 ? text : text.slice(0, nul);
+  };
+  const names = [];
+  let paxPath = null;
+  for (let offset = 0; offset + 512 <= data.length; ) {
+    const header = data.subarray(offset, offset + 512);
+    if (header.every((byte) => byte === 0)) break;
+    const size = parseInt(field(header, 124, 12).trim() || "0", 8);
+    const type = String.fromCharCode(header[156] || 0x30);
+    const body = data.subarray(offset + 512, offset + 512 + size);
+    offset += 512 + Math.ceil(size / 512) * 512;
+    if (type === "x") {
+      const match = body.toString("utf8").match(/(?:^|\n)\d+ path=([^\n]*)\n/);
+      paxPath = match ? match[1] : null;
+      continue;
+    }
+    if (type === "g") continue;
+    const prefix = field(header, 257, 5) === "ustar" ? field(header, 345, 155) : "";
+    const name = field(header, 0, 100);
+    names.push(paxPath ?? (prefix ? `${prefix}/${name}` : name));
+    paxPath = null;
+  }
+  return names;
+}
+
+// Runs a command without `shell: true` (Node 24+ emits DEP0190 for shell + args). On Windows,
+// npm and the `.bin/*.cmd` shims are batch files, so they go through `cmd.exe /d /s /c "<line>"`.
+function run(command, args, options = {}) {
+  if (process.platform !== "win32") return spawnSync(command, args, { encoding: "utf8", ...options });
+  const quote = (value) => (/[\s"&|<>^()]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value);
+  const line = [command, ...args].map(quote).join(" ");
+  return spawnSync(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", `"${line}"`], { encoding: "utf8", ...options, windowsVerbatimArguments: true });
+}
+
+function runOk(command, args, options) {
+  const result = run(command, args, options);
+  assert.equal(result.error, undefined, String(result.error));
+  assert.equal(result.status, 0, `${command} ${args.join(" ")}\n${result.stdout}\n${result.stderr}`);
+  return result;
+}
+
 describe("npm pack -> npm install -> node_modules/.bin/ui-fixer", () => {
   test("the packed tarball installs and runs with zero warnings", { timeout: 180_000 }, () => {
     const work = realpathSync(mkdtempSync(join(tmpdir(), "ui-fixer-pack-")));
     const npm = process.platform === "win32" ? "npm.cmd" : "npm";
-    const shell = process.platform === "win32";
     try {
-      const packed = execFileSync(npm, ["pack", "--silent", "--pack-destination", work], { cwd: REPO, encoding: "utf8", shell }).trim().split(/\r?\n/).pop();
+      const packed = runOk(npm, ["pack", "--silent", "--pack-destination", work], { cwd: REPO }).stdout.trim().split(/\r?\n/).pop();
       const tarball = join(work, packed);
       assert.ok(existsSync(tarball), tarball);
-      const listing = execFileSync("tar", ["-tzf", tarball], { encoding: "utf8" });
+      const listing = listTarGz(tarball);
       for (const file of ["package/src/cli.mjs", "package/public/preview-bridge.js", "package/public/package.json", "package/public/format.js", "package/adapters/playwright-elements.mjs"]) {
         assert.ok(listing.includes(file), file);
       }
-      assert.ok(!listing.includes("package/tests/"));
+      assert.ok(!listing.some((name) => name.startsWith("package/tests/")));
       const app = join(work, "app");
       mkdirSync(app);
       writeFileSync(join(app, "package.json"), JSON.stringify({ name: "smoke", private: true }));
-      execFileSync(npm, ["install", "--no-save", "--no-audit", "--no-fund", "--ignore-scripts", tarball], { cwd: app, encoding: "utf8", shell, stdio: "pipe" });
+      runOk(npm, ["install", "--no-save", "--no-audit", "--no-fund", "--ignore-scripts", tarball], { cwd: app });
       const bin = join(app, "node_modules", ".bin", process.platform === "win32" ? "ui-fixer.cmd" : "ui-fixer");
-      const result = spawnSync(bin, ["--version"], { encoding: "utf8", shell });
+      const result = run(bin, ["--version"]);
       assert.equal(result.status, 0, result.stderr);
       assert.equal(result.stdout.trim(), "ui-fixer 0.2.0");
       assert.equal(result.stderr, "");

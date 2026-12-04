@@ -396,7 +396,7 @@ describe("repository hygiene", () => {
     expect(packageJson.bin["ui-fixer"]).toBe("./src/cli.mjs");
     expect(packageJson.engines).toEqual({ node: ">=22.18.0", bun: ">=1.1.0" });
     expect(Object.keys(packageJson.exports)).toEqual(expect.arrayContaining([".", "./format", "./adapters/playwright-elements"]));
-    expect(readFileSync(SCRIPT, "utf8").startsWith("#!/usr/bin/env node\n// @ts-check\n")).toBe(true);
+    expect(readFileSync(SCRIPT, "utf8").replace(/\r\n/g, "\n").startsWith("#!/usr/bin/env node\n// @ts-check\n")).toBe(true);
     const indexEntry = execFileSync("git", ["ls-files", "-s", "src/cli.mjs"], { cwd: repository }).toString("utf8");
     expect(indexEntry.startsWith("100755 ")).toBe(true);
     if (process.platform !== "win32") {
@@ -1390,8 +1390,8 @@ describe("2-origin security boundary", () => {
   });
 
   test("postMessage handlers check both origin and source", () => {
-    const app = readFileSync(join(import.meta.dir, "../public/app.js"), "utf8");
-    const bridge = readFileSync(join(import.meta.dir, "../public/preview-bridge.js"), "utf8");
+    const app = readFileSync(join(import.meta.dir, "../public/app.js"), "utf8").replace(/\r\n/g, "\n");
+    const bridge = readFileSync(join(import.meta.dir, "../public/preview-bridge.js"), "utf8").replace(/\r\n/g, "\n");
     expect(app).not.toContain("contentDocument");
     expect(app).not.toContain("contentWindow.location");
     expect(app).toContain("if (!frame || event.source !== frame) return;");
@@ -1405,7 +1405,7 @@ describe("2-origin security boundary", () => {
     // "*" is used only for the opaque --build-static srcdoc; live previews always pin studioOrigin.
     expect(bridge.match(/postMessage\(message, "\*"\)/g)).toHaveLength(1);
     expect(bridge).toContain('if (STATIC) {\n      // The sandboxed srcdoc has an opaque origin and cannot name the parent origin reliably.\n      window.parent.postMessage(message, "*");');
-    const html = readFileSync(join(import.meta.dir, "../public/index.html"), "utf8");
+    const html = readFileSync(join(import.meta.dir, "../public/index.html"), "utf8").replace(/\r\n/g, "\n");
     expect(html).toContain('<iframe id="liveFrame" class="live-frame" sandbox="allow-scripts" hidden></iframe>');
   });
 

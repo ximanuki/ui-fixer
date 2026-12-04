@@ -41,12 +41,18 @@ jobs:
         run: node --test tests/node/dual-runtime.test.mjs
       - name: npm pack -> install -> .bin/ui-fixer smoke
         run: |
-          PKG_TGZ=$(npm pack --silent)
-          TMP_SMOKE=$(mktemp -d)
+          # Workspace-relative temp dir: avoids MSYS /tmp path translation between Git Bash and native npm on Windows.
+          PKG_TGZ=$(npm pack --silent | tr -d '\r')
+          TMP_SMOKE=".ci-smoke-tmp"
+          rm -rf "$TMP_SMOKE"
+          mkdir -p "$TMP_SMOKE"
           npm --prefix "$TMP_SMOKE" install --no-save "./$PKG_TGZ" >/dev/null
-          "$TMP_SMOKE/node_modules/.bin/ui-fixer" --version
+          VERSION=$("$TMP_SMOKE/node_modules/.bin/ui-fixer" --version | tr -d '\r')
+          echo "$VERSION"
+          test "$VERSION" = "ui-fixer 0.2.0"
           rm -rf "$TMP_SMOKE" "./$PKG_TGZ"
           test ! -e package-lock.json
+          test ! -e "$TMP_SMOKE"
 
   e2e:
     # Headless Chrome coverage (2-origin boundary, cross-origin snap, motion, build-static, rounds).
