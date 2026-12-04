@@ -53,7 +53,7 @@ Mark exact DOM elements, freeze CSS transitions at the broken frame, and export 
 | Plain text prompt | UI Fixer export |
 | --- | --- |
 | *"Move the save button to line up with the title."* | Exact bounds `[1180, 24, 132, 40] px` (`81.94%, 2.67%`), `role=button / identifier=save-button`, intent `Layout / Spacing`, plus crop PNG. |
-| *"The modal bounce feels too springy halfway through."* | Live DOM selector `[data-testid="deployment-modal"]`, `modalSpring 460ms cubic-bezier(0.34, 1.56, 0.64, 1) paused 24% · speed=0.25x · frozen`, intent `Motion / Timing`. |
+| *"The modal bounce feels too springy halfway through."* | Live DOM selector `[data-testid="deployment-modal"]`, `modalSpring 460ms cubic-bezier(0.34, 1.56, 0.64, 1) paused 25% · speed=0.25x · frozen`, intent `Motion / Timing`. |
 | Agents guess selectors and re-run multiple blind edits. | Single-pass handoff: Markdown, structured `instructions.json`, annotated PNGs, and focused annotation crops ready to paste or read from disk. |
 
 ## Core capabilities
@@ -149,7 +149,7 @@ Coordinates: top-left image pixels [x, y, w, h] and % [x, y, w, h]
 - Bounds: [420, 210, 520, 320] px / [29.17%, 23.33%, 36.11%, 35.56%]
 - Selector: [data-testid="deployment-modal"]
 - Intent: Motion / Timing
-- Motion: modalSpring 460ms cubic-bezier(0.34, 1.56, 0.64, 1) · 24% · speed=0.25x · frozen
+- Motion: modalSpring 460ms cubic-bezier(0.34, 1.56, 0.64, 1) · 25% · speed=0.25x · frozen
 - Note:
   > Tone down the spring overshoot to cubic-bezier(0.22, 1, 0.36, 1) and cap duration at 280ms.
 ```

@@ -39,7 +39,7 @@
 </p>
 
 <p align="center">
-  <em>静止画 3 ツール（<code>V</code> スマート・<code>P</code> 要素・ピン・<code>R</code> 範囲選択〔<code>Shift</code> で 1:1〕）&rarr; ライブ HTML 操作・パン &rarr; <code>0.25x</code> スロー ＋ <code>F</code> キーでモーション途中で一時停止（例: モーション進行 24% で一時停止）し、<code>cubic-bezier(0.34, 1.56, 0.64, 1)</code> を自動抽出 &rarr; 全画面まとめて Markdown / JSON 出力</em>
+  <em>静止画 3 ツール（<code>V</code> スマート・<code>P</code> 要素・ピン・<code>R</code> 範囲選択〔<code>Shift</code> で 1:1〕）&rarr; ライブ HTML 操作・パン &rarr; <code>0.25x</code> スロー ＋ <code>F</code> キーでモーション途中で一時停止（例: モーション進行 25% で一時停止）し、<code>cubic-bezier(0.34, 1.56, 0.64, 1)</code> を自動抽出 &rarr; 全画面まとめて Markdown / JSON 出力</em>
 </p>
 
 ## 3 ステップのワークフロー
@@ -53,7 +53,7 @@
 | 従来のテキスト指示 | UI Fixer が出力する指示 |
 | --- | --- |
 | 「保存ボタンを見出しの右端に合わせて」 | 正確な座標 `[1180, 24, 132, 40] px`（`81.94%, 2.67%`）、`role=button / identifier=save-button`、意図タグ「位置・余白」と切り抜き PNG を添付。 |
-| 「モーダルのバウンスが途中で跳ねすぎる」 | ライブ DOM セレクタ `[data-testid="deployment-modal"]` と `modalSpring 460ms cubic-bezier(0.34, 1.56, 0.64, 1)（24% で停止 · speed=0.25x · frozen）` を自動抽出。 |
+| 「モーダルのバウンスが途中で跳ねすぎる」 | ライブ DOM セレクタ `[data-testid="deployment-modal"]` と `modalSpring 460ms cubic-bezier(0.34, 1.56, 0.64, 1)（25% で停止 · speed=0.25x · frozen）` を自動抽出。 |
 | AI が推測で対象を探し、手戻りが発生する | 注釈位置・CSS 数値・注釈入り全体画像・範囲別クロップを 1 回で渡し、手戻りを減らします。 |
 
 ## 主な機能
@@ -149,7 +149,7 @@ bun run src/cli.ts --dir ./screenshots --build-static report.html
 - 座標: [420, 210, 520, 320] px / [29.17%, 23.33%, 36.11%, 35.56%]
 - セレクタ: [data-testid="deployment-modal"]
 - 意図: 動き・モーション
-- モーション: modalSpring 460ms cubic-bezier(0.34, 1.56, 0.64, 1) · 24% · 0.25x · frozen
+- モーション: modalSpring 460ms cubic-bezier(0.34, 1.56, 0.64, 1) · 25% · 0.25x · frozen
 - コメント:
   > スプリングの跳ね返りを抑えて cubic-bezier(0.22, 1, 0.36, 1)・280ms へ調整してください。
 ```
