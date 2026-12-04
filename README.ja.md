@@ -23,7 +23,7 @@
   &middot;
   <a href="#ライブ-html-とモーション確認">ライブ &amp; モーション確認</a>
   &middot;
-  <a href="#要素への吸着">要素スキーマ</a>
+  <a href="#要素の自動選択">要素スキーマ</a>
   &middot;
   <a href="#セキュリティとプライバシー">セキュリティ</a>
 </p>
@@ -35,11 +35,11 @@
 ## 動作イメージ
 
 <p align="center">
-  <img src="docs/motion-demo.gif" alt="UI Fixer デモ: 静止画 4 ツール、ライブ HTML 操作、0.25x スロー再生と F キー停止による cubic-bezier 取得、複数画面一括エクスポート" width="100%" />
+  <img src="docs/motion-demo.gif" alt="UI Fixer デモ: 静止画 3 ツール、ライブ HTML 操作、0.25x スロー再生と F キー停止による cubic-bezier 取得、複数画面一括エクスポート" width="100%" />
 </p>
 
 <p align="center">
-  <em>静止画 4 ツール（<code>V</code> 吸着・<code>R</code> 矩形・<code>S</code> 1:1 正方形・<code>P</code> ピン）&rarr; ライブ HTML 操作・パン &rarr; <code>0.25x</code> スロー ＋ <code>F</code> 空中停止で <code>cubic-bezier(0.34, 1.56, 0.64, 1)</code> を自動抽出 &rarr; 全画面まとめて Markdown / JSON 出力</em>
+  <em>静止画 3 ツール（<code>V</code> スマート・<code>P</code> 要素・ピン・<code>R</code> 範囲選択〔<code>Shift</code> で 1:1〕）&rarr; ライブ HTML 操作・パン &rarr; <code>0.25x</code> スロー ＋ <code>F</code> キーでモーション途中で一時停止（例: モーション進行 24% で一時停止）し、<code>cubic-bezier(0.34, 1.56, 0.64, 1)</code> を自動抽出 &rarr; 全画面まとめて Markdown / JSON 出力</em>
 </p>
 
 ## 3 ステップのワークフロー
@@ -59,10 +59,10 @@
 ## 主な機能
 
 <p align="center">
-  <img src="docs/features-bento-ja.png" alt="UI Fixer の主要機能: 静止画 4 ツール、ライブ HTML & localhost プロキシ、モーション確認 & イージング取得、日英切替 0.0px & モバイル対応" width="100%" />
+  <img src="docs/features-bento-ja.png" alt="UI Fixer の主要機能: 静止画 3 ツール、ライブ HTML & localhost プロキシ、モーション確認 & イージング取得、日英切替 0.0px & モバイル対応" width="100%" />
 </p>
 
-- **静止画向け 4 種類の注釈ツールと要素吸着**: 要素吸着スマート選択（`V`）、ピン（`P`）、自由矩形（`R`）、1:1 正方形（`S`）を使い分けられます。意図タグと修正コメントを付けて、取り消し・やり直ししながら、Markdown / JSON・注釈入り PNG・注釈ごとのクロップを出力します。
+- **静止画 3 ツール（V スマート・P 要素・ピン・R 範囲選択〔Shift で 1:1〕）と要素自動選択**: 要素を自動選択するスマート選択（`V`）、要素・ピン（`P`）、範囲選択（`R`）を使い分けられます。`V` と `R` のどちらでも、ドラッグ中に `Shift` を押すと範囲を 1:1 の正方形に固定できます。意図タグと修正コメントを付けて、取り消し・やり直ししながら、Markdown / JSON・注釈入り PNG・注釈ごとのクロップを出力します。
 - **HTML プロトタイプと `localhost` のライブプロキシ**: 静止画と同じ画面一覧でローカル HTML を開けるほか、開発サーバー（`--url http://localhost:3000`）を `/__ui-fixer__/` からプロキシ表示できます。**操作 (`I`)** と **注釈 (`A`)** を切り替え、Desktop / Tablet / Mobile の表示幅や Route 欄で画面を確認し、ライブ DOM の CSS セレクタを自動取得します。
 - **アニメーション途中のモーション確認**: ライブ HTML や `localhost` 画面の再生速度を `1x` から `0.1x` まで落とし、`F` キーで動きをその場で停止できます。停止した瞬間の要素をクリックすると、CSS トランジション／アニメーションの時間・`cubic-bezier(...)`・停止位置が自動でポップオーバーと出力データへ記録されます。
 - **単一 HTML 書き出しとスマートフォン・タブレット対応**: `--build-static report.html` でサーバー不要の自己完結 HTML を生成でき、ローカルサーバーをネットワークに公開せず iOS / iPadOS / Android 実機で確認できます。縦画面・横画面のどちらにも追従し、2本指ピンチズームや Hand / Pan（`H`）で快適に操作できます。
@@ -154,9 +154,9 @@ bun run src/cli.ts --dir ./screenshots --build-static report.html
   > スプリングの跳ね返りを抑えて cubic-bezier(0.22, 1, 0.36, 1)・280ms へ調整してください。
 ```
 
-## 要素への吸着
+## 要素の自動選択
 
-スクリーンショットと同じ場所に `.elements.json` を置くと、UI Fixer が要素の矩形に吸着し、アクセシビリティ情報や識別子を指示書へ自動で含めます。[Playwright 用ヘルパー](adapters/playwright-elements.mjs)を使えば、撮影と同時に要素データを書き出せます。
+スクリーンショットと同じ場所に `.elements.json` を置くと、UI Fixer が要素の範囲を自動選択し、アクセシビリティ情報や識別子を指示書へ自動で含めます。[Playwright 用ヘルパー](adapters/playwright-elements.mjs)を使えば、撮影と同時に要素データを書き出せます。
 
 ```js
 import { captureWithElements } from "./adapters/playwright-elements.mjs";
@@ -176,7 +176,7 @@ iOS、iPadOS、Android のスマートフォンおよびタブレットで、**�
 
 ## トラックパッドとキーボード
 
-トラックパッドの2本指スクロールやピンチズーム、`V` / `P` / `R` / `S` / `H` によるツール切替、`F` でのモーション停止・再開、`Cmd/Ctrl+Enter` での即時保存に対応しています。
+トラックパッドの2本指スクロールやピンチズーム、`V` / `P` / `R` / `H` によるツール切替、`F` でのモーション停止・再開、`Cmd/Ctrl+Enter` での即時保存に対応しています。
 
 <details>
 <summary>すべてのトラックパッド・キーボードショートカットを見る</summary>
@@ -187,11 +187,10 @@ iOS、iPadOS、Android のスマートフォンおよびタブレットで、**�
 | ズーム | ピンチ、`Cmd+スクロール`（macOS）、または `Ctrl+スクロール`（Windows / Linux） |
 | スマート選択 | `V` |
 | 要素・ピンツール | `P` |
-| 矩形ツール | `R` |
-| 正方形 1:1 ツール | `S` |
+| 範囲選択ツール | `R` |
 | Hand / Pan ツール | `H` |
 | ライブモーションの一時停止・再開 | `F` |
-| 正方形に固定 | ドラッグ中に `Shift` |
+| 1:1 正方形に固定 | ドラッグ中に `Shift` |
 | マウスでパン | `Space`+ドラッグ。中央ボタンのドラッグにも対応 |
 | 注釈を保存 | `Cmd+Enter` または `Ctrl+Enter` |
 | 取り消し・やり直し | `Cmd+Z` / `Cmd+Shift+Z` または `Ctrl+Z` / `Ctrl+Y` |

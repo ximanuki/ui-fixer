@@ -294,8 +294,8 @@ describe("bilingual formatter", () => {
   test("exposes the requested intent tags and bilingual kinds", () => {
     expect(getTags("en")).toEqual(["Layout / Spacing", "Size", "Color / Style", "Copy / Text", "Visual Asset", "Remove", "Motion / Timing"]);
     expect(getTags("ja")).toEqual(["位置・余白", "サイズ", "色・質感", "文言変更", "画像・素材", "削除", "動き・モーション"]);
-    expect(KIND_LABELS.en).toEqual({ element: "Element", pin: "Pin", rect: "Rectangle", square: "Square" });
-    expect(KIND_LABELS.ja).toEqual({ element: "要素", pin: "ピン", rect: "矩形", square: "正方形" });
+    expect(KIND_LABELS.en).toEqual({ element: "Element", pin: "Pin", rect: "Area", square: "Square" });
+    expect(KIND_LABELS.ja).toEqual({ element: "要素", pin: "ピン", rect: "範囲選択", square: "正方形" });
   });
 
   test("formats interactive screen kind and live selector metadata", () => {
@@ -386,6 +386,38 @@ describe("repository hygiene", () => {
     if (process.platform !== "win32") {
       expect(statSync(SCRIPT).mode & 0o777).toBe(0o755);
     }
+  });
+});
+
+describe("tool consolidation and terminology", () => {
+  const repository = resolve(import.meta.dir, "..");
+  const publicFiles = ["public/index.html", "public/app.js", "public/format.js", "public/style.css"];
+
+  test("standalone Square tool button and S shortcut are removed", () => {
+    const html = readFileSync(join(repository, "public/index.html"), "utf8");
+    expect(html).not.toContain('data-tool="square"');
+    const tools = [...html.matchAll(/data-tool="([a-z]+)"/g)].map((match) => match[1]);
+    expect(new Set(tools)).toEqual(new Set(["smart", "pin", "rect", "pan"]));
+    const app = readFileSync(join(repository, "public/app.js"), "utf8");
+    expect(app).not.toContain('setTool("square")');
+    expect(app).toContain("var square = e.shiftKey;");
+    expect(app).toContain('a.kind === "square" || e.shiftKey');
+  });
+
+  test("retired Japanese terms are absent from public/ and README.ja.md", () => {
+    for (const file of [...publicFiles, "README.ja.md"]) {
+      const text = readFileSync(join(repository, file), "utf8");
+      for (const term of ["吸着", "空中停止", "矩形"]) {
+        expect(text.includes(term), `${file} still contains ${term}`).toBe(false);
+      }
+    }
+  });
+
+  test("legacy square annotations still export with Square labels", () => {
+    const base = { title: "Legacy", screens: [{ id: "s", name: "s.png", width: 100, height: 100 }] };
+    const annotations = [{ id: "a1", n: 1, screenId: "s", kind: "square", rect: [0, 0, 20, 20], tags: [], comment: "" }];
+    expect(buildMarkdown({ ...base, lang: "en", annotations })).toContain("### #1 Square");
+    expect(buildMarkdown({ ...base, lang: "ja", annotations })).toContain("### #1 正方形");
   });
 });
 
@@ -595,7 +627,7 @@ describe("server", () => {
     expect(md).toContain("### #2 正方形");
     expect(md).toContain("### #3 ピン");
     expect(md).toContain("(32, 24) px / (50%, 50%)");
-    expect(md).toContain("### #4 矩形");
+    expect(md).toContain("### #4 範囲選択");
     expect(md).toContain(`焼き込み画像: ${join(out, "annotated", "01_main_annotated.png")}`);
     expect(md).toContain(`クロップ: ${join(out, "crops", "a1.png")}`);
 
@@ -1077,9 +1109,11 @@ describe("static assets", () => {
     expect(css).toContain(".mode-badge {\n  display: inline-flex;");
     expect(css).toContain(".thumb .thumb-count {\n  position: absolute;");
     expect(css).toContain("grid-template-columns: 1fr 1fr");
-    expect(css).toContain("width: 176px");
+    expect(css).toContain(".viewport-control select {\n  width: 164px;");
     expect(css).toContain("width: 142px");
-    expect(css).toContain("width: 60px");
+    expect(css).toContain(".motion-control select {\n  width: 70px;");
+    expect(css).toContain("grid-template-columns: repeat(6, minmax(0, 1fr));");
+    expect(css).toContain(".dock-tool span,\n  .dock-tool.tool [data-i18n] {\n    display: block;");
     expect(css).toContain(".popover-kind {\n  white-space: nowrap;\n  flex: none;");
     for (const helper of ["normalizeWheelDelta", "panCanvasByWheel", "canScrollInDirection", "shouldLetPrototypeScroll", "setStableLabel", "stabilizeCompoundButton", "setLocalizedText", "initStableI18nWidths"]) {
       expect(app).toContain(`function ${helper}(`);

@@ -524,7 +524,7 @@ body.dragging-file .dropzone {
   min-height: 40px;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 5px;
   padding: 5px 10px;
   flex-wrap: wrap;
   background: rgba(13, 17, 16, 0.96);
@@ -647,6 +647,7 @@ body.dragging-file .dropzone {
 
 .route-control input {
   width: 100%;
+  padding: 0 6px;
 }
 
 .live-reload {
@@ -1399,11 +1400,11 @@ body.dragging-file .dropzone {
 }
 
 .viewport-control select {
-  width: 176px;
+  width: 164px;
 }
 
 .motion-control select {
-  width: 60px;
+  width: 70px;
 }
 
 .popover-kind {
@@ -1685,7 +1686,7 @@ body.dragging-file .dropzone {
   .mobile-dock {
     grid-area: dock;
     display: grid;
-    grid-template-columns: repeat(7, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 2px;
     padding: 4px 5px 5px;
     padding-bottom: max(5px, env(safe-area-inset-bottom));
@@ -1719,7 +1720,8 @@ body.dragging-file .dropzone {
     height: 18px;
   }
 
-  .dock-tool span {
+  .dock-tool span,
+  .dock-tool.tool [data-i18n] {
     display: block;
   }
 

@@ -6,8 +6,8 @@
   "use strict";
 
   var KIND_LABELS = {
-    en: { element: "Element", pin: "Pin", rect: "Rectangle", square: "Square" },
-    ja: { element: "要素", pin: "ピン", rect: "矩形", square: "正方形" },
+    en: { element: "Element", pin: "Pin", rect: "Area", square: "Square" },
+    ja: { element: "要素", pin: "ピン", rect: "範囲選択", square: "正方形" },
   };
   var KIND_LABEL = KIND_LABELS.ja;
   var TAGS_BY_LANG = {

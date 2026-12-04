@@ -35,11 +35,11 @@ Mark exact DOM elements, freeze CSS transitions at the broken frame, and export 
 ## See it in action
 
 <p align="center">
-  <img src="docs/motion-demo.gif" alt="UI Fixer demo: 4 screenshot tools, live HTML interaction, 0.25x slow-motion freeze with cubic-bezier extraction, and multi-screen export" width="100%" />
+  <img src="docs/motion-demo.gif" alt="UI Fixer demo: 3 screenshot annotation tools, live HTML interaction, 0.25x slow-motion freeze with cubic-bezier extraction, and multi-screen export" width="100%" />
 </p>
 
 <p align="center">
-  <em>Four screenshot tools (<code>V</code> Snap, <code>R</code> Rect, <code>S</code> 1:1 Square, <code>P</code> Pin) &rarr; live HTML interaction &amp; pan &rarr; <code>0.25x</code> slow-motion + <code>F</code> freeze capturing <code>cubic-bezier(0.34, 1.56, 0.64, 1)</code> &rarr; multi-screen Markdown/JSON export.</em>
+  <em>3 screenshot annotation tools (<code>V</code> Smart, <code>P</code> Element/Pin, <code>R</code> Area — hold <code>Shift</code> for 1:1 square) &rarr; live HTML interaction &amp; pan &rarr; <code>0.25x</code> slow-motion + <code>F</code> freeze capturing <code>cubic-bezier(0.34, 1.56, 0.64, 1)</code> &rarr; multi-screen Markdown/JSON export.</em>
 </p>
 
 ## How it works
@@ -59,10 +59,10 @@ Mark exact DOM elements, freeze CSS transitions at the broken frame, and export 
 ## Core capabilities
 
 <p align="center">
-  <img src="docs/features-bento.png" alt="UI Fixer capabilities: 4 Screenshot Tools, Live HTML and localhost Proxy, Motion Review and Easing Capture, EN/JA 0.0px and Mobile Ready" width="100%" />
+  <img src="docs/features-bento.png" alt="UI Fixer capabilities: 3 Screenshot Tools, Live HTML and localhost Proxy, Motion Review and Easing Capture, EN/JA 0.0px and Mobile Ready" width="100%" />
 </p>
 
-- **4 screenshot annotation tools + semantic snapping**: Snap directly to semantic elements (`V`), place pins (`P`), draw freeform rectangles (`R`), or constrain exact `1:1` squares (`S`). Tag intent (`Layout / Spacing`, `Motion / Timing`, and more), edit or resize anytime with undo/redo, and export annotated PNGs alongside per-annotation crop images.
+- **3 screenshot annotation tools + semantic auto-select**: `V` Smart auto-selects semantic elements, `P` Element/Pin places element notes or pins, and `R` Area marks any region — hold `Shift` while dragging in `V` or `R` to lock an exact `1:1` square. Tag intent (`Layout / Spacing`, `Motion / Timing`, and more), edit or resize anytime with undo/redo, and export annotated PNGs alongside per-annotation crop images.
 - **Interactive HTML and live `localhost` proxy**: Open local HTML prototypes right beside static screenshots, or proxy a running dev server (`--url http://localhost:3000`) at `/__ui-fixer__/`. Switch cleanly between **Interact (`I`)** and **Annotate (`A`)**, resize with Desktop / Tablet / Mobile presets, navigate via the Route field, and capture live DOM CSS selectors automatically.
 - **Mid-flight UI motion review**: Slow CSS transitions and animations down (`1x` to `0.1x`) and freeze playback (`F`) at the exact problematic frame. Snapping an element automatically extracts active transition/animation name, duration, `cubic-bezier(...)` easing curve, and pause progress into the popover, annotation card, and Markdown/JSON export.
 - **Portable single-file HTML & mobile/tablet support**: Generate a standalone offline HTML bundle (`--build-static report.html`) for iOS, iPadOS, and Android phones or tablets without exposing a local server on your network. Portrait and landscape orientations auto-refit the canvas, adapt toolbars/bottom docks/drawers, and support two-finger pinch-zoom plus Hand/Pan (`H`).
@@ -176,7 +176,7 @@ UI Fixer adapts across **both portrait and landscape orientations** on iOS, iPad
 
 ## Trackpad and keyboard
 
-UI Fixer supports trackpad gestures, pinch-zoom, single-key tool switching (`V`, `P`, `R`, `S`, `H`), motion freeze/resume (`F`), and `Cmd/Ctrl+Enter` quick-save.
+UI Fixer supports trackpad gestures, pinch-zoom, single-key tool switching (`V`, `P`, `R`, `H`), motion freeze/resume (`F`), and `Cmd/Ctrl+Enter` quick-save.
 
 <details>
 <summary>View all trackpad and keyboard shortcuts</summary>
@@ -187,11 +187,10 @@ UI Fixer supports trackpad gestures, pinch-zoom, single-key tool switching (`V`,
 | Zoom | Pinch, `Cmd+scroll` (macOS), or `Ctrl+scroll` (Windows / Linux) |
 | Smart selection | `V` |
 | Element and pin tool | `P` |
-| Rectangle tool | `R` |
-| Square 1:1 tool | `S` |
+| Area tool | `R` |
 | Hand / Pan tool | `H` |
 | Freeze / resume live motion | `F` |
-| Lock a rectangle to a square | Hold `Shift` while dragging |
+| Lock an area to a 1:1 square | Hold `Shift` while dragging |
 | Pan with a mouse or trackpad | Hold `Space` and drag; middle-button drag also works |
 | Save the annotation popover | `Cmd+Enter` or `Ctrl+Enter` |
 | Undo / redo | `Cmd+Z` / `Cmd+Shift+Z` or `Ctrl+Z` / `Ctrl+Y` |

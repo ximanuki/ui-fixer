@@ -26,24 +26,23 @@
   var STRINGS = {
     en: {
       tools: "Tools", history: "History", zoom: "Zoom", language: "Language", screens: "Screens",
-      notes: "Notes", close: "Close", annotations: "Annotations", toolSmart: "Smart", toolPin: "Element & Pin", toolRect: "Rectangle",
-      toolSquare: "Square 1:1", toolSmartTitle: "Smart (V): click to snap to an element or place a pin; drag to mark a rectangle; Shift locks a square",
-      toolPinTitle: "Element & Pin (P)", toolRectTitle: "Rectangle (R)", toolSquareTitle: "Square 1:1 (S)",
-      toolPan: "Pan", toolPanTitle: "Pan (H): drag to move the canvas", dockPin: "Pin", dockRect: "Rect", dockExport: "Export",
+      notes: "Notes", close: "Close", annotations: "Annotations", toolSmart: "Smart", toolPin: "Element / Pin", toolRect: "Area",
+      toolSmartTitle: "Smart (V): click to auto-select an element or place a pin; drag to mark an area; hold Shift to lock 1:1 square",
+      toolPinTitle: "Element / Pin (P)", toolRectTitle: "Area (R): drag to mark an area; hold Shift to lock 1:1 square",
+      toolPan: "Pan", toolPanTitle: "Pan (H): drag to move the canvas", dockPin: "Pin", dockRect: "Area", dockExport: "Export",
       undoTitle: "Undo (" + MOD_EN + "+Z)", redoTitle: "Redo (" + REDO_EN + ")", zoomOutTitle: "Zoom out (-)",
       zoomInTitle: "Zoom in (+)", zoomFitTitle: "Fit (0)", zoom100Title: "Actual size (1)",
       fit: "Fit", dropImages: "Drop images", pasteToAdd: "to paste",
       dropzoneTitle: "Drop images, paste with " + MOD_EN + "+V, or click to choose", emptyTitle: "No images loaded.",
-      emptyHint: "Drop images into the left panel or paste with", toolHintSmart: "Click to snap to an element or place a pin; drag to mark a rectangle (Shift locks square) · 2-finger swipe / Space+drag to pan · pinch / " + ZOOM_SCROLL_EN + " to zoom",
-      toolHintPin: "Click to snap an annotation to an element, or place a pin if no element is found",
-      toolHintRect: "Drag to mark a rectangle; hold Shift to lock a square",
-      toolHintSquare: "Drag to mark a 1:1 square", toolHintPan: "Drag to pan · H",
-      touchHintSmart: "Tap to snap to an element or place a pin; drag to mark · two-finger pinch to zoom and pan",
-      touchHintPin: "Tap to snap to an element or place a pin",
-      touchHintRect: "Drag to mark a rectangle",
-      touchHintSquare: "Drag to mark a 1:1 square",
+      emptyHint: "Drop images into the left panel or paste with", toolHintSmart: "Click to auto-select an element or place a pin; drag to mark an area (hold Shift for 1:1 square) · 2-finger swipe / Space+drag to pan · pinch / " + ZOOM_SCROLL_EN + " to zoom",
+      toolHintPin: "Click to auto-select an element, or place a pin if no element is found",
+      toolHintRect: "Drag to mark an area; hold Shift to lock 1:1 square",
+      toolHintPan: "Drag to pan · H",
+      touchHintSmart: "Tap to auto-select an element or place a pin; drag to mark an area · two-finger pinch to zoom and pan",
+      touchHintPin: "Tap to auto-select an element or place a pin",
+      touchHintRect: "Drag to mark an area",
       touchHintPan: "Drag to pan · use two fingers to zoom and pan",
-      element: "Element", pin: "Pin", rectangle: "Rectangle", square: "Square",
+      element: "Element", pin: "Pin", rectangle: "Area", square: "Square",
       commentPlaceholder: "Describe the UI change you want...", delete: "Delete", cancel: "Cancel",
       save: "Save", thisScreen: "This screen", allScreens: "All screens",
       exportInstructions: "Export & Copy Fix Prompt", fixInstructions: "Fix Instructions",
@@ -69,24 +68,23 @@
     },
     ja: {
       tools: "ツール", history: "履歴", zoom: "ズーム", language: "言語", screens: "画面",
-      notes: "注釈", close: "閉じる", annotations: "注釈一覧", toolSmart: "スマート", toolPin: "要素・ピン", toolRect: "矩形枠",
-      toolSquare: "正方形 1:1", toolSmartTitle: "スマート (V)：クリックで要素に吸着またはピン、ドラッグで矩形、Shift で正方形",
-      toolPinTitle: "要素・ピン (P)", toolRectTitle: "矩形枠 (R)", toolSquareTitle: "正方形 1:1 (S)",
-      toolPan: "移動", toolPanTitle: "移動 (H)：ドラッグでキャンバスを移動", dockPin: "ピン", dockRect: "矩形", dockExport: "出力",
+      notes: "注釈", close: "閉じる", annotations: "注釈一覧", toolSmart: "スマート", toolPin: "要素・ピン", toolRect: "範囲選択",
+      toolSmartTitle: "スマート (V)：クリックで要素を自動選択またはピンを配置、ドラッグで範囲選択、Shift で 1:1 正方形に固定",
+      toolPinTitle: "要素・ピン (P)", toolRectTitle: "範囲選択 (R)：ドラッグで範囲を指定、Shift で 1:1 正方形に固定",
+      toolPan: "移動", toolPanTitle: "移動 (H)：ドラッグでキャンバスを移動", dockPin: "ピン", dockRect: "範囲選択", dockExport: "出力",
       undoTitle: "元に戻す (" + MOD_JA + "Z)", redoTitle: "やり直す (" + REDO_JA + ")", zoomOutTitle: "縮小 (-)",
       zoomInTitle: "拡大 (+)", zoomFitTitle: "画面に合わせる (0)", zoom100Title: "等倍 (1)",
       fit: "フィット", dropImages: "画像をドロップ", pasteToAdd: "で貼り付け",
       dropzoneTitle: "画像をドロップ、" + KBD_PASTE + " で貼り付け、またはクリックで選択", emptyTitle: "画像がありません。",
-      emptyHint: "左の枠へドロップするか", toolHintSmart: "クリックで要素に吸着またはピンを配置／ドラッグで矩形（Shift で正方形）／2本指スワイプ・Space+ドラッグでパン／ピンチ・" + ZOOM_SCROLL_JA + "でズーム",
-      toolHintPin: "クリックで要素に吸着した注釈を追加。要素がなければピンを配置",
-      toolHintRect: "ドラッグで矩形を指定（Shift で正方形）",
-      toolHintSquare: "ドラッグで 1:1 の正方形を指定", toolHintPan: "ドラッグで移動 · H",
-      touchHintSmart: "タップで要素に吸着またはピンを配置、ドラッグで範囲指定 · 2本指でズームと移動",
-      touchHintPin: "タップで要素に吸着、要素がなければピンを配置",
-      touchHintRect: "ドラッグで矩形を指定",
-      touchHintSquare: "ドラッグで 1:1 の正方形を指定",
+      emptyHint: "左の枠へドロップするか", toolHintSmart: "クリックで要素を自動選択、またはピンを配置／ドラッグで範囲選択（Shift で 1:1 正方形）／2本指スワイプ・Space+ドラッグでパン／ピンチ・" + ZOOM_SCROLL_JA + "でズーム",
+      toolHintPin: "クリックで要素を自動選択して注釈を追加。要素がなければピンを配置",
+      toolHintRect: "ドラッグで範囲選択（Shift で 1:1 正方形に固定）",
+      toolHintPan: "ドラッグで移動 · H",
+      touchHintSmart: "タップで要素を自動選択またはピンを配置、ドラッグで範囲選択 · 2本指でズームと移動",
+      touchHintPin: "タップで要素を自動選択、要素がなければピンを配置",
+      touchHintRect: "ドラッグで範囲選択",
       touchHintPan: "ドラッグで移動 · 2本指でズームと移動",
-      element: "要素", pin: "ピン", rectangle: "矩形", square: "正方形",
+      element: "要素", pin: "ピン", rectangle: "範囲選択", square: "正方形",
       commentPlaceholder: "変更したい内容を入力してください", delete: "削除", cancel: "キャンセル",
       save: "保存", thisScreen: "この画面", allScreens: "全画面",
       exportInstructions: "修正指示を保存・コピー", fixInstructions: "修正指示",
@@ -137,7 +135,6 @@
       smart: strings.toolHintSmart,
       pin: strings.toolHintPin,
       rect: strings.toolHintRect,
-      square: strings.toolHintSquare,
       pan: strings.toolHintPan,
     };
   }
@@ -1851,7 +1848,7 @@
       if (!gesture.moved && dist < DRAG_THRESHOLD) return;
       if (state.tool === "pin") return;
       gesture.moved = true;
-      var square = state.tool === "square" || e.shiftKey;
+      var square = e.shiftKey;
       var p = toImage(e.clientX, e.clientY);
       var rect = rectFrom(gesture.origin, p, square, s);
       gesture.preview = { kind: square ? "square" : "rect", rect: rect };
@@ -1946,7 +1943,7 @@
       else openPopover(g.id, false);
       return;
     }
-    if (g.moved && g.preview && (state.tool === "smart" || state.tool === "rect" || state.tool === "square")) {
+    if (g.moved && g.preview && (state.tool === "smart" || state.tool === "rect")) {
       var end = toImage(e.clientX, e.clientY);
       var left = Math.min(g.rawOrigin.x, end.x);
       var top = Math.min(g.rawOrigin.y, end.y);
@@ -2157,10 +2154,6 @@
       case "r":
       case "R":
         setTool("rect");
-        break;
-      case "s":
-      case "S":
-        setTool("square");
         break;
       case "h":
       case "H":
