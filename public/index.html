@@ -71,12 +71,15 @@
         </button>
       </header>
 
-      <aside class="filmstrip" aria-label="Screens" data-i18n-aria-label="screens">
+      <aside class="filmstrip" id="filmstrip" aria-label="Screens" data-i18n-aria-label="screens">
         <div class="pane-head">
           <span data-i18n="screens">Screens</span>
           <span class="count" id="screenCount">0</span>
           <button type="button" class="icon-btn drawer-close" data-drawer-close title="Close" data-i18n-title="closeTitle" aria-label="Close" data-i18n-aria-label="close">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" /></svg>
+          </button>
+          <button type="button" class="icon-btn pane-collapse" id="collapseLeftBtn" aria-controls="filmstrip" aria-expanded="true" title="Hide the screens panel ([)" data-i18n-title="collapseLeftTitle" aria-label="Hide the screens panel ([)" data-i18n-aria-label="collapseLeftTitle">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6" /><path d="M9 4.5v15" stroke="currentColor" stroke-width="1.6" /><path d="M15.5 9.5L13 12l2.5 2.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
           </button>
         </div>
         <div class="thumbs" id="thumbs"></div>
@@ -100,6 +103,10 @@
               <option value="390x844">Mobile 390×844</option>
             </select>
           </label>
+          <div class="live-seg" id="liveHeightMode" role="group" aria-label="Height" data-i18n-aria-label="heightMode" data-mode="full">
+            <button type="button" class="live-height-button active" data-height-mode="full" aria-pressed="true" title="Full page" data-i18n-title="fullHeightTitle" data-i18n="fullHeight">Full</button>
+            <button type="button" class="live-height-button" data-height-mode="fixed" aria-pressed="false" title="Fixed viewport" data-i18n-title="fixedHeightTitle" data-i18n="fixedHeight">Fixed</button>
+          </div>
           <label class="live-control motion-control"><span data-i18n="speed">Speed</span>
             <select id="motionSpeed" aria-label="Motion speed">
               <option value="1">1x</option>
@@ -121,6 +128,20 @@
         <div class="hover-tag" id="hoverTag" hidden></div>
         <div class="dims" id="dims" hidden></div>
         <div class="stage-hint" id="hint"></div>
+        <button type="button" class="stage-panel-pill left-pill" id="expandLeftBtn" aria-controls="filmstrip" aria-expanded="true" title="Show the screens panel ([)" data-i18n-title="expandLeftTitle" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6" /><path d="M9 4.5v15" stroke="currentColor" stroke-width="1.6" /><path d="M13 9.5l2.5 2.5-2.5 2.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+          <span data-i18n="screens">Screens</span><span class="count" id="stageScreenCount">0</span>
+        </button>
+        <div class="stage-panel-pill-group right-pill" id="stageRightPills" hidden>
+          <button type="button" class="stage-panel-pill" id="expandRightBtn" aria-controls="notesPanel" aria-expanded="true" title="Show the notes panel (])" data-i18n-title="expandRightTitle">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6" /><path d="M15 4.5v15" stroke="currentColor" stroke-width="1.6" /><path d="M11 9.5L8.5 12l2.5 2.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+            <span data-i18n="notes">Notes</span><span class="count" id="stageAnnCount">0</span>
+          </button>
+          <button type="button" class="stage-panel-pill stage-export-pill" id="stageQuickExport" title="Export &amp; Copy Fix Prompt" data-i18n-title="quickExportTitle">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="11" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.7" /><path d="M5 15V6a2 2 0 012-2h8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" /></svg>
+            <span data-i18n="quickExport">Export</span>
+          </button>
+        </div>
         <div class="empty" id="empty" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.4" /><circle cx="9" cy="10" r="1.6" fill="currentColor" /><path d="M5 17l4.5-4 3 2.5 3.5-3.5 3 3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" /></svg>
           <p><span data-i18n="emptyTitle">No images loaded.</span><br /><span data-i18n="emptyHint">Drop images into the left panel or paste with</span> <kbd data-kbd="paste">Ctrl+V</kbd>.</p>
@@ -147,8 +168,11 @@
         </form>
       </main>
 
-      <aside class="panel" aria-label="Annotations" data-i18n-aria-label="annotations">
+      <aside class="panel" id="notesPanel" aria-label="Annotations" data-i18n-aria-label="annotations">
         <div class="pane-head">
+          <button type="button" class="icon-btn pane-collapse" id="collapseRightBtn" aria-controls="notesPanel" aria-expanded="true" title="Hide the notes panel (])" data-i18n-title="collapseRightTitle" aria-label="Hide the notes panel (])" data-i18n-aria-label="collapseRightTitle">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6" /><path d="M15 4.5v15" stroke="currentColor" stroke-width="1.6" /><path d="M8.5 9.5L11 12l-2.5 2.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+          </button>
           <div class="seg" role="tablist">
             <button data-filter="screen" role="tab" data-i18n="thisScreen">This screen</button>
             <button data-filter="all" role="tab" data-i18n="allScreens">All screens</button>

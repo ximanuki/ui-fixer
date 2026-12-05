@@ -126,6 +126,7 @@ The Studio (toolbar, notes, export) and the preview frame run on **two different
 
 - Toggle **Interact (`I`)** to click tabs, open drawers, and trigger transitions inside the app, then switch to **Annotate (`A`)** to snap live DOM elements or mark regions.
 - Switch between **Desktop**, **Tablet**, and **Mobile** viewport presets and jump routes directly via the **Route** field.
+- **Full-page live height**: HTML and `--url` screens open in **Full** height by default. The frame keeps the preset width and grows to the page's measured height, capped at `16,384px`, so elements below the fold can be snapped and exported with exact `[x, y, w, h]` bounds. Before measuring, `vh` / `dvh` / `svh` / `lvh` / `vmin` / `vmax` lengths in the page's same-origin stylesheets and inline styles are pinned to px values of the preset viewport (`vh` units from its height, `vmin` / `vmax` from its shorter / longer side), so at `1440x900` a `100vh` hero stays `900px` tall instead of stretching with the frame. Heights derived from the viewport in any other way are not pinned: pages that set heights in script from `innerHeight`, use `height: 100%` chains (`html, body { height: 100% }`), or size themselves from Shadow DOM or cross-origin stylesheets may stretch inside the taller frame, pushing later content below the frame, or grow up to the `16,384px` cap. Use **Fixed** for those pages. Switch to **Fixed** to return to the exact preset height (for example `1440x900`) with scrolling inside the page; the original `vh` values are restored. Tall pages (height / width above `1.8`) fit to the stage width, aligned to the top, until you zoom or pan yourself.
 - Element annotations on live screens automatically include a captured CSS selector alongside exact viewport coordinates.
 - Vite, Next.js, and other HMR WebSockets on the preview origin are relayed to the loopback upstream with path, query, and subprotocol preserved. `Host` is rewritten to the upstream, and `Origin` is rewritten to the upstream origin only when it is the preview origin (`http://127.0.0.1:<previewPort>` or `http://localhost:<previewPort>`). A handshake with any other `Origin` is refused with `403`, and one with duplicate `Origin` headers or a malformed header (bare CR / LF, NUL, obs-fold) with `400`, before the upstream is contacted.
 - `pushState` / `replaceState` / `popstate` navigation inside the app updates the Route field automatically.
@@ -190,6 +191,8 @@ UI Fixer adapts across **both portrait and landscape orientations** on iOS, iPad
 - **Tablets**: Full-width stage with slide-over Screens and Notes drawers (switching to compact side-by-side panels in wider tablet landscape).
 - **Touch & static export**: Supports two-finger pinch-zoom and pan, single-finger/pointer panning via Hand/Pan (`H`), and offline review via `--build-static`.
 
+On desktop (`1025px` and wider), the Screens and Notes panels can be collapsed to give the stage the full window width. Use the panel-head buttons or `[` (Screens), `]` (Notes) and `\` (both). Collapsed panels leave small pills on the stage with the screen count, the live annotation count and a one-click **Export**. The layout is remembered in browser storage, and the shortcuts are ignored while you type in a field, inside the preview, or while a popover or dialog is open. On tablets and phones, `[` and `]` open the existing drawers instead.
+
 ## Trackpad and keyboard
 
 UI Fixer supports trackpad gestures, pinch-zoom, single-key tool switching (`V`, `P`, `R`, `H`), motion freeze/resume (`F`), and `Cmd/Ctrl+Enter` quick-save.
@@ -212,6 +215,9 @@ UI Fixer supports trackpad gestures, pinch-zoom, single-key tool switching (`V`,
 | Undo / redo | `Cmd+Z` / `Cmd+Shift+Z` or `Ctrl+Z` / `Ctrl+Y` |
 | Paste a screenshot | `Cmd+V` or `Ctrl+V` |
 | Fit / actual-size zoom | `0` / `1` |
+| Hide / show the Screens panel (desktop) | `[` |
+| Hide / show the Notes panel (desktop) | `]` |
+| Hide / show both panels (desktop) | `\` |
 
 </details>
 

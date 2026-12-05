@@ -49,7 +49,8 @@ jobs:
           npm --prefix "$TMP_SMOKE" install --no-save "./$PKG_TGZ" >/dev/null
           VERSION=$("$TMP_SMOKE/node_modules/.bin/ui-fixer" --version | tr -d '\r')
           echo "$VERSION"
-          test "$VERSION" = "ui-fixer 0.2.0"
+          EXPECTED="ui-fixer $(node -p 'require("./package.json").version' | tr -d '\r')"
+          test "$VERSION" = "$EXPECTED"
           rm -rf "$TMP_SMOKE" "./$PKG_TGZ"
           test ! -e package-lock.json
           test ! -e "$TMP_SMOKE"

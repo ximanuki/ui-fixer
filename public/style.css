@@ -642,7 +642,7 @@ body.dragging-file .dropzone {
 }
 
 .route-control {
-  flex: 1 1 150px;
+  flex: 1 1 120px;
 }
 
 .route-control input {
@@ -1960,5 +1960,199 @@ body.dragging-file .dropzone {
 
   .live-reload {
     padding: 4px 6px;
+  }
+}
+
+/* ---------- live height mode: Full page / Fixed viewport ---------- */
+
+/* The live bar keeps one line next to both desktop panels: when the stage is narrow, the
+   Viewport and Speed captions give way (the selects show "Desktop 1440x900" / "1x" and keep
+   their aria-labels); the Route caption stays. */
+.stage {
+  container-type: inline-size;
+  container-name: stage;
+}
+
+@container stage (max-width: 999px) {
+  .live-bar .viewport-control > span[data-i18n],
+  .live-bar .motion-control > span[data-i18n] {
+    display: none;
+  }
+}
+
+.live-seg {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel);
+}
+
+.live-height-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.live-height-button:hover {
+  color: var(--text);
+}
+
+.live-height-button.active {
+  color: var(--text);
+  background: var(--line);
+}
+
+/* ---------- desktop side panels: collapse buttons and floating re-expand pills ---------- */
+
+.icon-btn.pane-collapse {
+  width: 28px;
+  height: 28px;
+  flex: none;
+}
+
+.stage-panel-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 9px 0 8px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  background: rgba(20, 24, 23, 0.94);
+  color: var(--text);
+  font-size: 11.5px;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+
+.stage-panel-pill.has-stable-btn {
+  display: inline-grid;
+  place-items: center;
+}
+
+.stage-panel-pill svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--accent);
+}
+
+.stage-panel-pill .sizer-icon {
+  width: 16px;
+}
+
+.stage-panel-pill .count {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  font-size: 10px;
+}
+
+.stage-panel-pill:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.stage-panel-pill:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.stage-export-pill {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+.stage-export-pill svg {
+  color: var(--accent-ink);
+}
+
+.stage-panel-pill.left-pill,
+.stage-panel-pill-group {
+  position: absolute;
+  top: var(--stage-pill-top, 10px);
+  z-index: 6;
+}
+
+.stage-panel-pill.left-pill {
+  left: 12px;
+}
+
+.stage-panel-pill-group {
+  right: 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+@media (min-width: 1025px) {
+  body.left-collapsed .app {
+    grid-template-columns: minmax(0, 1fr) 310px;
+    grid-template-areas:
+      "top top"
+      "stage panel";
+  }
+
+  body.right-collapsed .app {
+    grid-template-columns: 210px minmax(0, 1fr);
+    grid-template-areas:
+      "top top"
+      "film stage";
+  }
+
+  body.left-collapsed.right-collapsed .app {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "top"
+      "stage";
+  }
+
+  body.left-collapsed .filmstrip,
+  body.right-collapsed .panel {
+    display: none;
+  }
+
+  .filmstrip .pane-head > span[data-i18n],
+  .panel .pane-head .seg {
+    margin-right: auto;
+  }
+}
+
+@media (min-width: 1025px) and (max-width: 1240px) {
+  body.left-collapsed .app {
+    grid-template-columns: minmax(0, 1fr) 288px;
+  }
+
+  body.right-collapsed .app {
+    grid-template-columns: 196px minmax(0, 1fr);
+  }
+
+  body.left-collapsed.right-collapsed .app {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 1024px) {
+  .icon-btn.pane-collapse,
+  .stage-panel-pill,
+  .stage-panel-pill-group {
+    display: none !important;
   }
 }

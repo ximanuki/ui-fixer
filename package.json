@@ -1,6 +1,6 @@
 {
   "name": "ui-fixer",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "license": "MIT",
   "description": "Zero-dependency local visual feedback studio for UI, web, slides, PDF and copy review: annotate screenshots, live HTML prototypes and loopback dev servers (with motion review), then export structured fix prompts for AI coding agents. Runs on Node >= 22.18 (npx) and Bun >= 1.1 (bunx).",
   "repository": {

@@ -674,6 +674,36 @@ export function listScreens(base, source, viewport = { width: 1440, height: 900 
 const KINDS = new Set(["element", "pin", "rect", "square"]);
 
 /**
+ * Validates the browser-measured sizes of live (HTML / URL) screens sent with an export: the
+ * viewport-preset width and the Full-page height. Unknown ids and image screens are ignored, so
+ * images always keep the pixel size of the file on disk.
+ * @param {unknown} raw
+ * @param {Array<{ id: string, kind?: string }>} screens
+ * @returns {Record<string, { width: number, height: number }>}
+ */
+export function sanitizeScreenSizes(raw, screens) {
+  if (raw === undefined || raw === null) return {};
+  if (typeof raw !== "object" || Array.isArray(raw)) throw new PathError("screenSizes must be an object", 400);
+  const byId = new Map(screens.map((s) => [s.id, s]));
+  /** @type {Record<string, { width: number, height: number }>} */
+  const sizes = {};
+  for (const [screenId, size] of Object.entries(/** @type {Record<string, unknown>} */ (raw))) {
+    const screen = byId.get(screenId);
+    if (!screen || (screen.kind !== "html" && screen.kind !== "url")) continue;
+    if (!size || typeof size !== "object" || Array.isArray(size)) throw new PathError(`screenSizes[${JSON.stringify(screenId)}] must be an object`, 400);
+    const { width, height } = /** @type {Record<string, unknown>} */ (size);
+    if (typeof width !== "number" || !Number.isInteger(width) || width < 160 || width > 8192) {
+      throw new PathError(`screenSizes[${JSON.stringify(screenId)}].width must be an integer from 160 to 8192`, 400);
+    }
+    if (typeof height !== "number" || !Number.isInteger(height) || height < 160 || height > 16384) {
+      throw new PathError(`screenSizes[${JSON.stringify(screenId)}].height must be an integer from 160 to 16384`, 400);
+    }
+    sizes[screenId] = { width, height };
+  }
+  return sizes;
+}
+
+/**
  * @param {unknown} input
  * @returns {Annotation[]}
  */
@@ -1605,6 +1635,7 @@ export async function startServer(input) {
             typeof body.nextN === "number" && Number.isInteger(body.nextN) && body.nextN > maxN && body.nextN < 1e9 ? body.nextN : maxN + 1;
           const screens = allScreens();
           const byId = new Map(screens.map((s) => [s.id, s]));
+          const screenSizes = sanitizeScreenSizes(body.screenSizes, screens);
           /** @type {Array<{ screenId: string, name: string, bytes: Uint8Array }>} */
           const annotatedImages = [];
           const images = /** @type {Record<string, unknown>} */ (body.images ?? {});
@@ -1643,7 +1674,10 @@ export async function startServer(input) {
           const createdAt = new Date().toISOString();
           const usedScreens = screens
             .filter((s) => annotations.some((a) => a.screenId === s.id))
-            .map(({ id, name, width, height, source, kind }) => ({ id, name, width, height, source, kind }));
+            .map(({ id, name, width, height, source, kind }) => {
+              const measured = screenSizes[id];
+              return { id, name, width: measured ? measured.width : width, height: measured ? measured.height : height, source, kind };
+            });
 
           /**
            * Writes feedback.json/feedback.md plus annotated/ and crops/ PNGs under `base`.
