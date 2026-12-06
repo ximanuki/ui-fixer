@@ -246,22 +246,22 @@ after(async () => {
 // ---------------------------------------------------------------- tests
 
 describe("CLI on Node", () => {
-  test("--version prints 0.2.1 with zero warnings", () => {
+  test("--version prints 0.2.2 with zero warnings", () => {
     const result = spawnSync(process.execPath, [CLI, "--version"], { encoding: "utf8" });
     assert.equal(result.status, 0);
-    assert.equal(result.stdout.trim(), "ui-fixer 0.2.1");
+    assert.equal(result.stdout.trim(), "ui-fixer 0.2.2");
     assert.equal(result.stderr, "");
   });
 
   test("package metadata is pure ESM with zero dependencies", () => {
     const pkg = JSON.parse(readFileSync(join(REPO, "package.json"), "utf8"));
     assert.equal(pkg.type, "module");
-    assert.equal(pkg.version, "0.2.1");
+    assert.equal(pkg.version, "0.2.2");
     assert.deepEqual(pkg.dependencies, {});
     assert.equal(pkg.bin["ui-fixer"], "./src/cli.mjs");
     assert.deepEqual(pkg.engines, { node: ">=22.18.0", bun: ">=1.1.0" });
     assert.equal(existsSync(join(REPO, "src", "cli.ts")), false);
-    assert.equal(cli.VERSION, "0.2.1");
+    assert.equal(cli.VERSION, "0.2.2");
     assert.equal(cli.isSupportedNode(process.versions.node), true);
     assert.equal(cli.isSupportedNode("22.17.1"), false);
   });
@@ -646,7 +646,7 @@ describe("npm pack -> npm install -> node_modules/.bin/ui-fixer", () => {
       const bin = join(app, "node_modules", ".bin", process.platform === "win32" ? "ui-fixer.cmd" : "ui-fixer");
       const result = run(bin, ["--version"]);
       assert.equal(result.status, 0, result.stderr);
-      assert.equal(result.stdout.trim(), "ui-fixer 0.2.1");
+      assert.equal(result.stdout.trim(), "ui-fixer 0.2.2");
       assert.equal(result.stderr, "");
       const viaNode = spawnSync(process.execPath, [join(app, "node_modules", "ui-fixer", "src", "cli.mjs"), "--help"], { encoding: "utf8" });
       assert.equal(viaNode.status, 0);
@@ -1535,5 +1535,76 @@ describe("v0.2.1 /api/export with measured live screen sizes on Node", () => {
       await exporter.stop();
       rmSync(caseRoot, { recursive: true, force: true });
     }
+  });
+});
+
+// ---------------------------------------------------------------- v0.2.2: Space hand grip & canvas annotation toggle
+
+describe("v0.2.2 Space hand grip and canvas annotation toggle on Node", () => {
+  const read = (...parts) => readFileSync(join(REPO, ...parts), "utf8").replace(/\r\n/g, "\n");
+  const html = read("public", "index.html");
+  const css = read("public", "style.css");
+  const app = read("public", "app.js");
+  const bridge = read("public", "preview-bridge.js");
+
+  test("the toggle button ships in the compact toolbar with an SVG icon, aria-pressed=false and no emoji", () => {
+    const start = html.indexOf('<div class="toolbar compact" aria-label="History"');
+    const toolbar = html.slice(start, html.indexOf("</div>", start));
+    const at = toolbar.indexOf('id="toggleOverlayBtn"');
+    assert.ok(at > toolbar.indexOf('id="redoBtn"') && at < toolbar.indexOf('id="tabletFit"'));
+    const tag = toolbar.slice(toolbar.lastIndexOf("<button", at), toolbar.indexOf("</button>", at));
+    assert.ok(tag.includes('aria-pressed="false"') && tag.includes('<svg viewBox="0 0 24 24" aria-hidden="true">'));
+    for (const source of [html, css, app, bridge]) assert.doesNotMatch(source, /\p{Extended_Pictographic}/u);
+  });
+
+  test("EN / JA strings and session-only hide / peek state are in the Studio", () => {
+    for (const key of ["toggleOverlayHideTitle", "toggleOverlayShowTitle"]) {
+      assert.equal(app.match(new RegExp(`\\b${key}:`, "g"))?.length, 2, key);
+    }
+    assert.ok(app.includes('toggleOverlayShowTitle: "キャンバス上の修正指示を表示 (O)"'));
+    assert.ok(app.includes("hideAnnotations: false,"));
+    assert.ok(app.includes("peekAnnotationId: null,"));
+    assert.doesNotMatch(app, /localStorage[^\n]*hideAnnotations|hideAnnotations[^\n]*localStorage/);
+    assert.doesNotMatch(app, /localStorage[^\n]*peekAnnotationId|peekAnnotationId[^\n]*localStorage/);
+  });
+
+  test("focus-only while hidden: no auto-reveal, only the edited or peeked marker is drawn", () => {
+    const body = (fn) => app.slice(app.indexOf(fn), app.indexOf("\n  }\n", app.indexOf(fn)));
+    assert.ok(!app.includes("setAnnotationsHidden(false)"));
+    for (const fn of ["function focusAnnotation(", "function addAnnotation("]) {
+      assert.ok(!body(fn).includes("setAnnotationsHidden("), fn);
+    }
+    assert.ok(body("function focusAnnotation(").includes("state.peekAnnotationId = state.hideAnnotations ? id : null;"));
+    const render = app.slice(app.indexOf("function renderOverlay()"), app.indexOf("function drawAnnotation("));
+    const hover = render.indexOf("state.hoverElement && !gesture");
+    const focus = render.indexOf("var focusId = state.hideAnnotations ? ((state.popover && state.popover.id) || state.peekAnnotationId) : null;");
+    const skip = render.indexOf("if (state.hideAnnotations && a.id !== focusId) return;");
+    const preview = render.indexOf('gesture.type === "create"');
+    assert.ok(hover >= 0 && hover < focus && focus < skip && skip < preview, `${hover} < ${focus} < ${skip} < ${preview}`);
+    const open = body("function openPopover(");
+    assert.ok(open.indexOf("state.popover = { id: id, isNew: isNew") < open.indexOf("if (state.hideAnnotations) renderOverlay();"));
+    assert.ok(body("function savePopover(").includes("state.popover = null;\n    state.peekAnnotationId = null;"));
+    const close = body("function closePopover(");
+    assert.ok(close.includes("state.popover = null;\n    state.peekAnnotationId = null;"));
+    assert.ok(close.includes("if (!p.isNew) {\n      if (state.hideAnnotations) renderOverlay();"));
+  });
+
+  test("the bridge relays Space down / up and O with exactly one wildcard postMessage", () => {
+    assert.ok(bridge.includes('post({ type: "space", down: true });'));
+    assert.ok(bridge.includes('post({ type: "space", down: false });'));
+    assert.ok(bridge.includes('window.addEventListener("blur", releaseSpace);'));
+    assert.ok(bridge.includes('key === "o") post({ type: "key", key: key });'));
+    assert.equal(bridge.split('postMessage(message, "*")').length - 1, 1);
+    assert.ok(bridge.includes("window.parent.postMessage(message, studioOrigin);"));
+    assert.ok(bridge.includes("if (allowedOrigins.indexOf(event.origin) < 0) return;"));
+  });
+
+  test("CSS orders the grabbing cursor after .live-interact and makes the overlay inert under Space", () => {
+    const interact = css.indexOf(".viewport.live-interact {\n  cursor: default;\n}");
+    const grab = css.indexOf(".viewport.space,\n.viewport.live-interact.space,\n.viewport.panning,\n.viewport.live-interact.panning {\n  cursor: grabbing;\n}");
+    assert.ok(interact > 0 && grab > interact, `${interact} < ${grab}`);
+    assert.ok(css.includes(".viewport.space .overlay,\n.viewport.space .overlay * {\n  pointer-events: none;\n}"));
+    assert.ok(css.includes('.overlay-toggle[aria-pressed="true"]'));
+    assert.ok(css.includes("background: rgba(164, 218, 198, 0.16);"));
   });
 });

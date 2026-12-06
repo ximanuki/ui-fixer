@@ -15,6 +15,7 @@ if (STATIC) {
  allowedOrigins = ["http://127.0.0.1:" + match[2], "http://localhost:" + match[2]];
 }
 var state = { speed: 1, paused: false, mode: "interact", pan: false, raf: 0, lastInnerScrollAt: 0, route: "" };
+var bridgeSpace = false; // Space held while focus is inside the preview: the Studio hand grip owns the key.
 var doc = {
  base: null, last: null, waiting: 0, timer: 0, reason: "", dirtyAt: 0, rebaseAt: 0,
  pins: [], pinSignature: "", observer: null, vpSeen: 0,
@@ -313,17 +314,31 @@ document.addEventListener("wheel", function (event) {
  if (!state.pan && shouldLetPrototypeScroll(event.target, delta.dx, delta.dy)) return;
  event.preventDefault(); post({ type: "wheel", action: "pan", dx: delta.dx, dy: delta.dy, shiftKey: event.shiftKey });
 }, { capture: true, passive: false });
+function releaseSpace() {
+ if (!bridgeSpace) return false;
+ bridgeSpace = false; state.pan = false; post({ type: "space", down: false }); return true;
+}
 document.addEventListener("keydown", function (event) {
  if (event.metaKey || event.ctrlKey || event.altKey || event.isComposing || event.keyCode === 229) return;
  var target = event.target;
  if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
  var raw = String(event.key || "");
+ if (raw === " ") {
+  // Outside editable fields Space is the Studio hand grip: the preview neither scrolls nor clicks.
+  event.preventDefault();
+  if (!bridgeSpace) { bridgeSpace = true; state.pan = true; post({ type: "space", down: true }); }
+  return;
+ }
  if (raw === "[" || raw === "]" || raw === "\\" || raw === "¥") {
   post({ type: "key", key: raw === "¥" ? "\\" : raw }); return;
  }
  var key = raw.toLowerCase();
- if (key === "f" || key === "i" || key === "a") post({ type: "key", key: key });
+ if (key === "f" || key === "i" || key === "a" || key === "o") post({ type: "key", key: key });
 }, true);
+document.addEventListener("keyup", function (event) {
+ if (event.key === " " && releaseSpace()) event.preventDefault();
+}, true);
+window.addEventListener("blur", releaseSpace);
 ["pushState", "replaceState"].forEach(function (name) {
  var original = history[name];
  if (typeof original !== "function") return;
@@ -564,7 +579,7 @@ window.addEventListener("message", function (event) {
   }
   case "mode":
    state.mode = data.mode === "annotate" ? "annotate" : "interact";
-   state.pan = !!data.pan;
+   state.pan = !!data.pan || bridgeSpace;
    break;
   case "reload":
    try { location.reload(); } catch (e) {}

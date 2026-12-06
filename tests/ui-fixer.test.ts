@@ -255,7 +255,7 @@ describe("arguments", () => {
     expect(() => parseArgs(["--dir", "a", "--lang", "fr"])).toThrow(UsageError);
     expect(parseArgs(["--version"]).version).toBe(true);
     expect(parseArgs(["-v"]).version).toBe(true);
-    expect(VERSION).toBe("0.2.1");
+    expect(VERSION).toBe("0.2.2");
     expect(parseArgs(["--dir", "a", "--preview-port", "4101"]).previewPort).toBe(4101);
     expect(() => parseArgs(["--dir", "a", "--port", "4100", "--preview-port", "4100"])).toThrow(UsageError);
     expect(() => parseArgs(["--dir", "a", "--preview-port", "x"])).toThrow(UsageError);
@@ -393,7 +393,7 @@ describe("repository hygiene", () => {
     expect(packageJson.dependencies).toEqual({});
     expect(existsSync(join(repository, "src/cli.ts"))).toBe(false);
     expect(packageJson.type).toBe("module");
-    expect(packageJson.version).toBe("0.2.1");
+    expect(packageJson.version).toBe("0.2.2");
     expect(packageJson.bin["ui-fixer"]).toBe("./src/cli.mjs");
     expect(packageJson.engines).toEqual({ node: ">=22.18.0", bun: ">=1.1.0" });
     expect(Object.keys(packageJson.exports)).toEqual(expect.arrayContaining([".", "./format", "./adapters/playwright-elements"]));
@@ -954,7 +954,9 @@ describe("--build-static", () => {
     const target = join(root, "motion-prototype-static.html");
     const result = buildStatic(parseArgs(["--html", source, "--build-static", target]));
     const html = readFileSync(target, "utf8");
-    expect(result.bytes).toBeLessThan(250 * 1024);
+    // Self-contained HTML (Studio + bridge + page inlined): ~250 KiB at v0.2.1, ~257 KiB with the v0.2.2 Space grip /
+    // annotation toggle; 300 KiB keeps headroom while still catching an accidental asset or dependency inline.
+    expect(result.bytes).toBeLessThan(300 * 1024);
     expect(html).not.toContain(source);
     expect(html).not.toMatch(/\p{Extended_Pictographic}/u);
     const marker = '<script id="ui-fixer-config">window.__UI_FIXER__ = ';
@@ -1109,7 +1111,7 @@ describe("version flags", () => {
       const proc = Bun.spawn([process.execPath, "run", SCRIPT, flag], { stdout: "pipe", stderr: "pipe" });
       const output = await new Response(proc.stdout).text();
       expect(await proc.exited).toBe(0);
-      expect(output.trim()).toBe("ui-fixer 0.2.1");
+      expect(output.trim()).toBe("ui-fixer 0.2.2");
     }
   });
 });
@@ -1153,7 +1155,7 @@ describe("static assets", () => {
     expect(css).toContain(".thumb .thumb-count {\n  position: absolute;");
     expect(css).toContain("grid-template-columns: 1fr 1fr");
     expect(css).toContain(".viewport-control select {\n  width: 164px;");
-    expect(css).toContain("width: 142px");
+    expect(css).toContain("width: 174px");
     expect(css).toContain(".motion-control select {\n  width: 70px;");
     expect(css).toContain("grid-template-columns: repeat(6, minmax(0, 1fr));");
     expect(css).toContain(".dock-tool span,\n  .dock-tool.tool [data-i18n] {\n    display: block;");
@@ -1277,7 +1279,7 @@ describe("runtime", () => {
   test("CLI runs on Bun without warnings and the source has no Bun-only APIs", async () => {
     const proc = Bun.spawn([process.execPath, SCRIPT, "--version"], { stdout: "pipe", stderr: "pipe" });
     expect(await proc.exited).toBe(0);
-    expect((await new Response(proc.stdout).text()).trim()).toBe("ui-fixer 0.2.1");
+    expect((await new Response(proc.stdout).text()).trim()).toBe("ui-fixer 0.2.2");
     expect((await new Response(proc.stderr).text()).trim()).toBe("");
     const source = readFileSync(SCRIPT, "utf8");
     for (const banned of ["Bun.", "import.meta.dir)", "import.meta.dir,", "require(\"../public/format.js\") as"]) {
@@ -3289,5 +3291,139 @@ describe("v0.2.1 export of measured live screen sizes", () => {
       await exporter.stop();
       rmSync(caseRoot, { recursive: true, force: true });
     }
+  });
+});
+
+// ---------------------------------------------------------------- v0.2.2: Space hand grip & canvas annotation toggle
+
+describe("v0.2.2 Space hand grip and canvas annotation toggle", () => {
+  const read = (rel: string) => readFileSync(join(import.meta.dir, rel), "utf8").replace(/\r\n/g, "\n");
+  const html = read("../public/index.html");
+  const css = read("../public/style.css");
+  const app = read("../public/app.js");
+  const bridge = read("../public/preview-bridge.js");
+
+  test("#toggleOverlayBtn sits in the compact History toolbar with a monochrome SVG and aria-pressed=false", () => {
+    const start = html.indexOf('<div class="toolbar compact" aria-label="History"');
+    const end = html.indexOf("</div>", start);
+    expect(start).toBeGreaterThan(0);
+    const toolbar = html.slice(start, end);
+    const button = toolbar.indexOf('id="toggleOverlayBtn"');
+    expect(button).toBeGreaterThan(toolbar.indexOf('id="redoBtn"'));
+    expect(button).toBeLessThan(toolbar.indexOf('id="tabletFit"'));
+    const tag = toolbar.slice(toolbar.lastIndexOf("<button", button), toolbar.indexOf("</button>", button));
+    for (const attr of ['type="button"', 'class="icon-btn overlay-toggle"', 'aria-pressed="false"', 'data-i18n-title="toggleOverlayHideTitle"', 'data-i18n-aria-label="toggleOverlayHideTitle"', 'title="Hide annotations on canvas (O)"']) {
+      expect(tag).toContain(attr);
+    }
+    expect(tag).toContain('<svg viewBox="0 0 24 24" aria-hidden="true">');
+    expect(tag).toContain('stroke="currentColor"');
+    for (const source of [html, css, app, bridge]) expect(source).not.toMatch(/\p{Extended_Pictographic}/u);
+  });
+
+  test("the Studio keeps the toggle session-only, bilingual and wired to O and the button", () => {
+    expect(app).toContain("hideAnnotations: false,");
+    expect(app).toContain("peekAnnotationId: null,");
+    expect(app).not.toMatch(/localStorage[^\n]*hideAnnotations|hideAnnotations[^\n]*localStorage/);
+    expect(app).not.toMatch(/localStorage[^\n]*peekAnnotationId|peekAnnotationId[^\n]*localStorage/);
+    expect(app).toContain('toggleOverlayBtn: $("toggleOverlayBtn")');
+    expect(app).toContain('toggleOverlayHideTitle: "Hide annotations on canvas (O)", toggleOverlayShowTitle: "Show annotations on canvas (O)"');
+    expect(app).toContain('toggleOverlayHideTitle: "キャンバス上の修正指示を隠す (O)", toggleOverlayShowTitle: "キャンバス上の修正指示を表示 (O)"');
+    for (const helper of ["setSpacePan", "syncOverlayToggle", "setAnnotationsHidden", "toggleAnnotationsVisible"]) {
+      expect(app).toContain(`function ${helper}(`);
+    }
+    expect(app).toMatch(/var EYE_ICON = '<svg [^']*<\/svg>';/);
+    expect(app).toMatch(/var EYE_OFF_ICON = '<svg [^']*<\/svg>';/);
+    expect(app).toContain('el.toggleOverlayBtn.addEventListener("click", toggleAnnotationsVisible);');
+    expect(app).toContain('case "o":\n      case "O":\n        if (state.popover || openDrawer || e.altKey || e.isComposing || e.keyCode === 229) return;');
+  });
+
+  test("Focus-only while hidden: adding or picking a note never reveals all, only the active one is drawn", () => {
+    const body = (fn: string) => app.slice(app.indexOf(fn), app.indexOf("\n  }\n", app.indexOf(fn)));
+    // The eye button / O is the only way to show every marker again.
+    expect(app).not.toContain("setAnnotationsHidden(false)");
+    for (const fn of ["function focusAnnotation(", "function addAnnotation("]) {
+      expect(body(fn)).not.toContain("setAnnotationsHidden(");
+    }
+    expect(body("function focusAnnotation(")).toContain("state.peekAnnotationId = state.hideAnnotations ? id : null;");
+    expect(body("function addAnnotation(")).toContain("state.peekAnnotationId = null;");
+    // renderOverlay keeps the hover highlight and drag preview and, while hidden, draws only the focused marker.
+    const render = app.slice(app.indexOf("function renderOverlay()"), app.indexOf("function drawAnnotation("));
+    const focus = render.indexOf("var focusId = state.hideAnnotations ? ((state.popover && state.popover.id) || state.peekAnnotationId) : null;");
+    const skip = render.indexOf("if (state.hideAnnotations && a.id !== focusId) return;");
+    expect(render.indexOf("state.hoverElement && !gesture")).toBeLessThan(focus);
+    expect(focus).toBeLessThan(skip);
+    expect(skip).toBeLessThan(render.indexOf('gesture.type === "create"'));
+    expect(render).not.toContain("if (!state.hideAnnotations) {");
+    // Opening a popover draws its marker at once; saving or closing it hides the marker again.
+    const open = body("function openPopover(");
+    expect(open.indexOf("state.popover = { id: id, isNew: isNew")).toBeLessThan(open.indexOf("if (state.hideAnnotations) renderOverlay();"));
+    const save = body("function savePopover(");
+    expect(save).toContain("state.popover = null;\n    state.peekAnnotationId = null;");
+    expect(save.indexOf("state.peekAnnotationId = null;")).toBeLessThan(save.indexOf("changed();"));
+    const close = body("function closePopover(");
+    expect(close).toContain("state.popover = null;\n    state.peekAnnotationId = null;");
+    expect(close).toContain("if (!p.isNew) {\n      if (state.hideAnnotations) renderOverlay();");
+    // Every exit from a peek clears it.
+    const hide = body("function setAnnotationsHidden(");
+    expect(hide).toContain("closePopover(!(state.popover.isNew && !el.popText.value.trim()));");
+    expect(hide.indexOf("state.peekAnnotationId = null;")).toBeLessThan(hide.indexOf("state.hideAnnotations = next;"));
+    for (const fn of ["function selectScreen(", "function undo(", "function redo("]) {
+      expect(body(fn)).toContain("state.peekAnnotationId = null;");
+    }
+    expect(body("function removeAnnotation(")).toContain("if (state.peekAnnotationId === id) state.peekAnnotationId = null;");
+    expect(app).toContain('if (state.peekAnnotationId !== null) {\n      state.peekAnnotationId = null;\n      renderOverlay();\n    }\n    var p = toImage(e.clientX, e.clientY);\n    gesture = {\n      type: "create",');
+    expect(app).toContain('else if (state.selectedId || state.peekAnnotationId) {\n          state.selectedId = null;\n          state.peekAnnotationId = null;\n          renderAll();');
+    expect(app).toContain('if (state.liveMode === "interact") state.peekAnnotationId = null;');
+    expect(app).toContain('if (data.key === "i") state.peekAnnotationId = null;');
+  });
+
+  test("Space grips without changing the tool, glides on pointer moves and re-anchors instead of jumping", () => {
+    expect(app).toContain('var shownTool = state.space ? "pan" : state.tool;');
+    expect(app).toContain('case " ":\n        // Space never grips while a popover, drawer or IME composition owns the key (typing returned above).\n        if (state.popover || openDrawer || e.altKey || e.isComposing || e.keyCode === 229) return;\n        e.preventDefault();\n        setSpacePan(true);');
+    expect(app).toContain('if (!state.space || gesture || e.pointerType === "touch" || !currentScreen()) return;');
+    expect(app).toContain('document.documentElement.addEventListener("pointerleave", function () {\n    spacePan = null;');
+    expect(app).toContain("if (state.space) spacePan = isFinite(e.clientX) && isFinite(e.clientY) ? { x: e.clientX, y: e.clientY } : null;");
+    expect(app).toContain("if (!state.space) updateHover(e);");
+    expect(app).toContain('window.addEventListener("blur", function () {\n    setSpacePan(false);');
+    // The first move after Space only anchors: setSpacePan never guesses a pointer position.
+    const grip = app.slice(app.indexOf("function setSpacePan("), app.indexOf("function syncOverlayToggle("));
+    expect(grip).toContain("spacePan = null;");
+    expect(grip).not.toContain("clientX");
+  });
+
+  test("bridge Space / O relay stays behind the origin + source checks and the single wildcard postMessage", () => {
+    expect(bridge).toContain("var bridgeSpace = false;");
+    expect(bridge).toContain('if (raw === " ") {\n  // Outside editable fields Space is the Studio hand grip: the preview neither scrolls nor clicks.\n  event.preventDefault();\n  if (!bridgeSpace) { bridgeSpace = true; state.pan = true; post({ type: "space", down: true }); }');
+    expect(bridge).toContain('bridgeSpace = false; state.pan = false; post({ type: "space", down: false }); return true;');
+    expect(bridge).toContain('document.addEventListener("keyup", function (event) {\n if (event.key === " " && releaseSpace()) event.preventDefault();\n}, true);');
+    expect(bridge).toContain('window.addEventListener("blur", releaseSpace);');
+    expect(bridge).toContain('if (key === "f" || key === "i" || key === "a" || key === "o") post({ type: "key", key: key });');
+    expect(bridge).toContain("state.pan = !!data.pan || bridgeSpace;");
+    // Space is only checked after the modifier / IME / editable-field guards.
+    expect(bridge.indexOf('if (raw === " ") {')).toBeGreaterThan(bridge.indexOf("if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;"));
+    expect(bridge.split('postMessage(message, "*")').length - 1).toBe(1);
+    expect(bridge).toContain("window.parent.postMessage(message, studioOrigin);");
+    expect(bridge).toContain("if (event.source !== window.parent) return;");
+    expect(bridge).toContain("if (allowedOrigins.indexOf(event.origin) < 0) return;");
+    // The Studio handles "space" only after its own origin / source / channel checks, and never steals focus from the preview.
+    const handler = app.slice(app.indexOf("function handleBridgeMessage("), app.indexOf('window.addEventListener("message", handleBridgeMessage);'));
+    expect(handler.indexOf("if (!frame || event.source !== frame) return;")).toBeLessThan(handler.indexOf('case "space":'));
+    expect(handler.indexOf("data.channel !== CHANNEL_IN")).toBeLessThan(handler.indexOf('case "space":'));
+    expect(handler).toContain('if (!el.modal.hidden || state.popover || openDrawer || isTyping(document.activeElement)) return;\n        setSpacePan(true);');
+    expect(handler).toContain('} else if (data.key === "o") {\n          if (openDrawer || isTyping(document.activeElement)) return;\n          toggleAnnotationsVisible();');
+    expect(handler).not.toContain("window.focus()");
+    expect(html).toContain('<iframe id="liveFrame" class="live-frame" sandbox="allow-scripts" hidden></iframe>');
+  });
+
+  test("CSS: grabbing after .live-interact, inert overlay under Space, and a pale-jade pressed toggle", () => {
+    const interact = css.indexOf(".viewport.live-interact {\n  cursor: default;\n}");
+    const grab = css.indexOf(".viewport.space,\n.viewport.live-interact.space,\n.viewport.panning,\n.viewport.live-interact.panning {\n  cursor: grabbing;\n}");
+    expect(interact).toBeGreaterThan(0);
+    expect(grab).toBeGreaterThan(interact);
+    expect(css).not.toContain(".viewport.panning,\n.viewport.space {\n  cursor: grab;");
+    expect(css).toContain(".viewport.space .overlay,\n.viewport.space .overlay * {\n  pointer-events: none;\n}");
+    expect(css).toContain('.overlay-toggle[aria-pressed="true"],\n.icon-btn.overlay-toggle[aria-pressed="true"]:hover:not(:disabled) {\n  background: rgba(164, 218, 198, 0.16);\n  border-color: rgba(164, 218, 198, 0.35);\n  color: var(--accent);\n}');
+    // No floating badge or banner over the canvas while annotations are hidden.
+    expect(css).not.toMatch(/\.overlay-hidden[^{]*\{[^}]*(content|position)\s*:/);
   });
 });

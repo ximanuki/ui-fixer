@@ -195,7 +195,7 @@ On desktop (`1025px` and wider), the Screens and Notes panels can be collapsed t
 
 ## Trackpad and keyboard
 
-UI Fixer supports trackpad gestures, pinch-zoom, single-key tool switching (`V`, `P`, `R`, `H`), motion freeze/resume (`F`), and `Cmd/Ctrl+Enter` quick-save.
+UI Fixer supports trackpad gestures, pinch-zoom, single-key tool switching (`V`, `P`, `R`, `H`), a hold-`Space` hand grip, hiding canvas annotations (`O`), motion freeze/resume (`F`), and `Cmd/Ctrl+Enter` quick-save.
 
 <details>
 <summary>View all trackpad and keyboard shortcuts</summary>
@@ -210,7 +210,8 @@ UI Fixer supports trackpad gestures, pinch-zoom, single-key tool switching (`V`,
 | Hand / Pan tool | `H` |
 | Freeze / resume live motion | `F` |
 | Lock an area to a 1:1 square | Hold `Shift` while dragging |
-| Pan with a mouse or trackpad | Hold `Space` and drag; middle-button drag also works |
+| Pan with a mouse or trackpad | Hold `Space` and move the pointer (no click needed) or drag; works while focus is inside the live preview too. Middle-button drag also works |
+| Hide / show annotations on the canvas | `O` or the eye button in the toolbar. Notes, counts and exports keep every annotation; stays hidden as you add or pick notes (temporarily showing only the active one while editing or peeking) until you press `O` or the eye button again |
 | Save the annotation popover | `Cmd+Enter` or `Ctrl+Enter` |
 | Undo / redo | `Cmd+Z` / `Cmd+Shift+Z` or `Ctrl+Z` / `Ctrl+Y` |
 | Paste a screenshot | `Cmd+V` or `Ctrl+V` |

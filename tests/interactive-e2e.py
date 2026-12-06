@@ -192,6 +192,12 @@ def frame_click(page, selector):
 
 
 def click_live_element(page, selector):
+    start_live_annotation(page, selector)
+    page.locator("#popSave").click()
+
+
+def start_live_annotation(page, selector):
+    """Clicks a preview element in Annotate mode and leaves the new annotation's popover open."""
     frame = wait_bridge(page)
     annotate = page.locator('[data-live-mode="annotate"]')
     annotate.wait_for(state="visible")
@@ -207,7 +213,6 @@ def click_live_element(page, selector):
     page.wait_for_function("() => !document.querySelector('#hoverTag').hidden")
     page.mouse.click(coords["x"], coords["y"])
     page.locator("#popSave").wait_for(state="visible")
-    page.locator("#popSave").click()
 
 
 def export_markdown(page):
@@ -528,7 +533,8 @@ def run_motion_review_e2e(browser):
         text=True,
     )
     static_html = static_path.read_text(encoding="utf-8")
-    assert len(static_html.encode("utf-8")) < 250 * 1024
+    # Same headroom as the Bun static-build test: ~250 KiB at v0.2.1, ~257 KiB at v0.2.2.
+    assert len(static_html.encode("utf-8")) < 300 * 1024
     assert str(ROOT) not in static_html
     assert '<iframe id="liveFrame" class="live-frame" sandbox="allow-scripts" hidden>' in static_html
     page = browser.new_page(viewport={"width": 1440, "height": 900})
@@ -2487,6 +2493,535 @@ def run_panels_e2e(browser):
         stop_studio(proc, output)
 
 
+SHOTS = ROOT / ".jade" / "v022-screenshots"
+# Review screenshots are opt-in: a plain E2E run never writes into the git-ignored .jade/ folder.
+SAVE_SHOTS = os.environ.get("UI_FIXER_SAVE_V022_SHOTS") == "1"
+
+
+def shot(page, name):
+    """With UI_FIXER_SAVE_V022_SHOTS=1, saves a review screenshot under the git-ignored .jade/ folder (never committed)."""
+    if not SAVE_SHOTS:
+        return None
+    SHOTS.mkdir(parents=True, exist_ok=True)
+    path = SHOTS / name
+    page.screenshot(path=str(path))
+    assert path.stat().st_size > 0, path
+    return path
+
+
+def viewport_center(page):
+    box = page.locator("#viewport").bounding_box()
+    return box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+
+
+def overlay_state(page):
+    return page.evaluate("""() => ({
+      pressed: document.querySelector('#toggleOverlayBtn').getAttribute('aria-pressed'),
+      title: document.querySelector('#toggleOverlayBtn').title,
+      label: document.querySelector('#toggleOverlayBtn').getAttribute('aria-label'),
+      hiddenClass: document.querySelector('#viewport').classList.contains('overlay-hidden'),
+      anns: document.querySelectorAll('#overlay .ann').length,
+      handles: document.querySelectorAll('#overlay .handle, #overlay .handle-hit').length,
+      cards: document.querySelectorAll('#cards .card').length,
+      annCount: document.querySelector('#annCount').textContent,
+      stageCount: document.querySelector('#stageAnnCount').textContent,
+      svg: document.querySelector('#toggleOverlayBtn svg') !== null
+    })""")
+
+
+def space_state(page):
+    return page.evaluate("""() => {
+      const viewport = document.querySelector('#viewport');
+      const active = Array.from(document.querySelectorAll('.toolbar .tool.active')).map(b => b.getAttribute('data-tool'));
+      return {space: viewport.classList.contains('space'), cursor: getComputedStyle(viewport).cursor, active};
+    }""")
+
+
+def wait_space(page, down):
+    page.wait_for_function("down => document.querySelector('#viewport').classList.contains('space') === down", arg=down)
+
+
+def assert_delta(before, after, dx, dy, label):
+    got = (round(after["x"] - before["x"], 2), round(after["y"] - before["y"], 2))
+    assert abs(got[0] - dx) <= 0.5 and abs(got[1] - dy) <= 0.5, (label, got, (dx, dy))
+
+
+def assert_space_glide(page, label):
+    """Space is already held; the pointer starts at the viewport centre with no button down."""
+    # The preview turns pointer-events: none under the grip; an out-of-process frame hands the pointer back to the
+    # Studio only on the next compositor frame (until then a move lands in the preview and simply anchors later).
+    page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+    cx, cy = viewport_center(page)
+    start = world_position(page)
+    # The first move only anchors (the Studio never guesses where the pointer was): no jump.
+    page.mouse.move(cx + 37, cy + 23)
+    page.wait_for_timeout(30)
+    assert_delta(start, world_position(page), 0, 0, f"{label}: first move anchors")
+    anchored = world_position(page)
+    page.mouse.move(cx + 97, cy + 43, steps=6)
+    page.wait_for_timeout(30)
+    assert_delta(anchored, world_position(page), 60, 20, f"{label}: glide")
+    page.mouse.move(cx + 37, cy + 3, steps=4)
+    page.wait_for_timeout(30)
+    assert_delta(anchored, world_position(page), 0, -20, f"{label}: glide back")
+    return cx + 37, cy + 3
+
+
+def assert_topbar_fits(page, label):
+    layout = page.evaluate("""() => {
+      const bar = document.querySelector('.topbar');
+      const barRect = bar.getBoundingClientRect();
+      const visible = Array.from(bar.children).filter(child => {
+        const style = getComputedStyle(child);
+        const r = child.getBoundingClientRect();
+        return style.display !== 'none' && style.visibility !== 'hidden' && r.width > 0 && r.height > 0;
+      }).map(child => {
+        const r = child.getBoundingClientRect();
+        return {name: child.className || child.id, left: r.left, right: r.right, top: r.top, bottom: r.bottom};
+      });
+      const button = document.querySelector('#toggleOverlayBtn').getBoundingClientRect();
+      const hit = document.elementFromPoint(button.left + button.width / 2, button.top + button.height / 2);
+      return {
+        scrollWidth: bar.scrollWidth, clientWidth: bar.clientWidth, height: barRect.height,
+        barLeft: barRect.left, barRight: barRect.right, barTop: barRect.top, barBottom: barRect.bottom,
+        docOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        visible, button: {left: button.left, right: button.right, top: button.top, bottom: button.bottom, width: button.width, height: button.height},
+        hitsButton: !!(hit && hit.closest('#toggleOverlayBtn'))
+      };
+    }""")
+    assert layout["scrollWidth"] <= layout["clientWidth"], (label, layout)
+    assert layout["docOverflow"] <= 0, (label, layout)
+    assert layout["hitsButton"], (label, layout)
+    b = layout["button"]
+    assert b["width"] >= 28 and b["height"] >= 28, (label, b)
+    assert b["left"] >= layout["barLeft"] and b["right"] <= layout["barRight"] + 0.5, (label, b)
+    assert b["top"] >= layout["barTop"] - 0.5 and b["bottom"] <= layout["barBottom"] + 0.5, (label, b)
+    items = sorted(layout["visible"], key=lambda item: item["left"])
+    for item in items:
+        assert item["left"] >= layout["barLeft"] - 0.5 and item["right"] <= layout["barRight"] + 0.5, (label, item, layout)
+        assert item["top"] >= layout["barTop"] - 0.5 and item["bottom"] <= layout["barBottom"] + 0.5, (label, item, layout)
+    for first, second in zip(items, items[1:]):
+        assert first["right"] <= second["left"] + 0.5, (label, "collide", first, second)
+    return layout
+
+
+def assert_canvas_hint_fits(page, label):
+    """The bottom canvas hint wraps inside #stage instead of being clipped at either edge."""
+    box = page.evaluate("""() => {
+      const hint = document.querySelector('#hint').getBoundingClientRect();
+      const stage = document.querySelector('#stage').getBoundingClientRect();
+      const el = document.querySelector('#hint');
+      return {left: hint.left, right: hint.right, stageLeft: stage.left, stageRight: stage.right,
+        scrollWidth: el.scrollWidth, clientWidth: el.clientWidth, text: el.textContent};
+    }""")
+    assert box["text"], (label, box)
+    assert box["left"] >= box["stageLeft"] - 1 and box["right"] <= box["stageRight"] + 1, (label, box)
+    assert box["scrollWidth"] <= box["clientWidth"] + 1, (label, box)
+    return box
+
+
+def assert_viewport_preset_fits(page, label, chevron=24):
+    """The selected viewport preset ("デスクトップ 1440×900") shows in full before the native chevron; the live bar never overflows."""
+    fit = page.evaluate("""() => {
+      const select = document.querySelector('#viewportPreset');
+      const style = getComputedStyle(select);
+      const context = document.createElement('canvas').getContext('2d');
+      context.font = style.font;
+      const text = select.options[select.selectedIndex].textContent;
+      const bar = document.querySelector('.live-bar');
+      return {text, textWidth: context.measureText(text).width, paddingLeft: parseFloat(style.paddingLeft),
+        clientWidth: select.clientWidth, barScroll: bar.scrollWidth, barClient: bar.clientWidth,
+        docOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth};
+    }""")
+    assert fit["paddingLeft"] + fit["textWidth"] + chevron <= fit["clientWidth"], (label, fit)
+    assert fit["barScroll"] <= fit["barClient"] and fit["docOverflow"] <= 0, (label, fit)
+    return fit
+
+
+def run_v022_ux_e2e(browser):
+    """v0.2.2: Space-hold hand grip (glide pan without a button) and the canvas annotation hide/show toggle."""
+    proc, url, output = start_studio(["--html", "examples/demo/01_dashboard.html"])
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    errors = attach_error_checks(page)
+    try:
+        page.goto(url, wait_until="load")
+        frame = wait_bridge(page)
+        wait_frame_settled(page)
+        state = overlay_state(page)
+        assert state["pressed"] == "false" and state["svg"] and not state["hiddenClass"], state
+        assert state["title"] == "Hide annotations on canvas (O)" == state["label"], state
+        click_live_element(page, ".primary-button")
+        click_live_element(page, ".date-button")
+        page.locator("#cards .card").first.wait_for()
+        state = overlay_state(page)
+        assert state["anns"] == 2 and state["cards"] == 2 and state["annCount"] == "2" == state["stageCount"], state
+        focus_studio(page)
+        page.mouse.move(5, 5)
+        shot(page, "01_desktop_1440_en_annotations_visible.png")
+
+        # V1: the toggle hides every canvas marker; Notes, counts and export stay intact.
+        page.locator("#toggleOverlayBtn").click()
+        state = overlay_state(page)
+        assert state["pressed"] == "true" and state["hiddenClass"], state
+        assert state["anns"] == 0 and state["handles"] == 0, state
+        assert state["cards"] == 2 and state["annCount"] == "2" == state["stageCount"], state
+        assert state["title"] == "Show annotations on canvas (O)" == state["label"], state
+        page.mouse.move(5, 5)
+        shot(page, "02_desktop_1440_en_annotations_hidden.png")
+        markdown = export_markdown(page)
+        assert markdown.count("- Selector:") == 2, markdown
+        page.locator("#modalClose").click()
+        feedback = json.loads((Path(output.name) / "feedback.json").read_text(encoding="utf-8"))
+        assert len(feedback["annotations"]) == 2, feedback
+        assert all(len(a["rect"]) == 4 and a["rect"][2] > 0 for a in feedback["annotations"]), feedback["annotations"]
+        state = overlay_state(page)
+        assert state["pressed"] == "true" and state["anns"] == 0 and state["cards"] == 2, state
+
+        # A focused toggle must not fire again on Space (Space is the hand grip, not a button press).
+        page.locator("#toggleOverlayBtn").focus()
+        page.keyboard.press("Space")
+        page.wait_for_timeout(60)
+        assert overlay_state(page)["pressed"] == "true"
+        assert not space_state(page)["space"]
+
+        # O in the Studio toggles both ways.
+        focus_studio(page)
+        page.keyboard.press("o")
+        state = overlay_state(page)
+        assert state["pressed"] == "false" and state["anns"] == 2, state
+        page.keyboard.press("O")
+        state = overlay_state(page)
+        assert state["pressed"] == "true" and state["anns"] == 0, state
+
+        # Picking a Note card while hidden keeps hidden mode and peeks only that one marker.
+        page.locator("#cards .card").first.click()
+        state = overlay_state(page)
+        assert state["pressed"] == "true" and state["hiddenClass"], state
+        assert state["anns"] == 1 and state["cards"] == 2, state
+        peek = page.evaluate("""() => ({
+          marker: document.querySelector('#overlay .ann text').textContent,
+          badge: document.querySelector('#cards .card.selected .badge').textContent
+        })""")
+        assert "#" + peek["marker"] == peek["badge"], peek
+        focus_studio(page)
+        page.keyboard.press("Escape")
+        state = overlay_state(page)
+        assert state["pressed"] == "true" and state["anns"] == 0 and state["handles"] == 0, state
+        # Switching the live preview to Interact also ends a peek.
+        page.locator("#cards .card").nth(1).click()
+        assert overlay_state(page)["anns"] == 1
+        focus_studio(page)
+        page.keyboard.press("i")
+        state = overlay_state(page)
+        assert state["pressed"] == "true" and state["anns"] == 0, state
+        # Card clicks centred the canvas on a marker; fit the page again before picking new elements.
+        page.keyboard.press("0")
+        # The preview's hit-test surface needs a compositor update after fit changes the world transform.
+        page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+
+        # Adding #3 while hidden: only the new marker is drawn while its popover is open; Save hides it again.
+        start_live_annotation(page, "h1")
+        state = overlay_state(page)
+        assert state["pressed"] == "true" and state["anns"] == 1 and state["cards"] == 3, state
+        page.locator("#popText").fill("Heading needs more breathing room")
+        page.locator("#popSave").click()
+        page.locator("#popover").wait_for(state="hidden")
+        state = overlay_state(page)
+        assert state["pressed"] == "true" and state["anns"] == 0 and state["cards"] == 3, state
+        assert state["annCount"] == "3" == state["stageCount"], state
+        # #4 right away, still hidden without touching the eye button; Escape drops the untouched pin.
+        start_live_annotation(page, ".metric-value")
+        state = overlay_state(page)
+        assert state["pressed"] == "true" and state["anns"] == 1 and state["cards"] == 4, state
+        page.keyboard.press("Escape")
+        page.locator("#popover").wait_for(state="hidden")
+        state = overlay_state(page)
+        assert state["pressed"] == "true" and state["anns"] == 0 and state["cards"] == 3, state
+
+        # The eye button while hidden with a new popover open shows every marker and keeps the popover.
+        start_live_annotation(page, ".metric-value")
+        assert overlay_state(page)["anns"] == 1
+        page.locator("#toggleOverlayBtn").click()
+        state = overlay_state(page)
+        assert state["pressed"] == "false" and state["anns"] == 4 and state["cards"] == 4, state
+        assert page.locator("#popover").is_visible()
+        page.keyboard.press("Escape")
+        page.locator("#popover").wait_for(state="hidden")
+        state = overlay_state(page)
+        assert state["pressed"] == "false" and state["anns"] == 3 and state["cards"] == 3, state
+
+        # Hiding while visible with an untouched new annotation open cancels it; a typed draft is kept.
+        start_live_annotation(page, ".metric-value")
+        assert overlay_state(page)["cards"] == 4
+        page.locator("#toggleOverlayBtn").click()
+        page.locator("#popover").wait_for(state="hidden")
+        state = overlay_state(page)
+        assert state["pressed"] == "true" and state["cards"] == 3 and state["anns"] == 0, state
+        page.locator("#toggleOverlayBtn").click()
+        assert overlay_state(page)["anns"] == 3
+        start_live_annotation(page, ".metric-value")
+        page.locator("#popText").fill("Draft kept when hiding")
+        page.locator("#toggleOverlayBtn").click()
+        page.locator("#popover").wait_for(state="hidden")
+        state = overlay_state(page)
+        assert state["pressed"] == "true" and state["cards"] == 4 and state["anns"] == 0, state
+        # Undo removes the kept draft so the later steps keep three annotations; hidden mode survives it.
+        focus_studio(page)
+        page.keyboard.press("Control+z")
+        state = overlay_state(page)
+        assert state["pressed"] == "true" and state["cards"] == 3 and state["anns"] == 0, state
+
+        # Only the eye button / O shows every marker again.
+        page.keyboard.press("o")
+        state = overlay_state(page)
+        assert state["pressed"] == "false" and state["anns"] == 3 and state["cards"] == 3, state
+        print("V1 PASS: #toggleOverlayBtn / O hide every canvas marker (0 .ann / handles) while Notes, counts, export and feedback.json keep all annotations; while hidden a picked card peeks alone (1 .ann, cleared by Escape / Interact), new annotations draw only themselves while editing and vanish on Save / Escape with the toggle still pressed; the eye button shows all without dropping an open popover; Space never re-presses the focused toggle")
+
+        # S1: Space in the Studio grips the hand, glides without a button, drags without double-counting, releases cleanly.
+        page.locator('.toolbar [data-tool="smart"]').click()
+        focus_studio(page)
+        cx, cy = viewport_center(page)
+        page.mouse.move(cx, cy)
+        page.keyboard.down("Space")
+        wait_space(page, True)
+        space = space_state(page)
+        assert space["cursor"] == "grabbing" and space["active"] == ["pan"], space
+        assert page.evaluate("getComputedStyle(document.querySelector('#overlay .ann')).pointerEvents") == "none"
+        assert page.locator("#hoverTag").is_hidden()
+        x, y = assert_space_glide(page, "Studio Space")
+        before = world_position(page)
+        page.mouse.down()
+        page.mouse.move(x + 50, y + 40, steps=5)
+        assert_delta(before, world_position(page), 50, 40, "Space+drag")
+        page.mouse.up()
+        after_drag = world_position(page)
+        page.mouse.move(x + 60, y + 50, steps=2)
+        page.wait_for_timeout(30)
+        assert_delta(after_drag, world_position(page), 10, 10, "glide after Space+drag re-anchors")
+        assert overlay_state(page)["anns"] == 3
+        shot(page, "03_desktop_1440_en_space_pan_active.png")
+        page.keyboard.up("Space")
+        wait_space(page, False)
+        space = space_state(page)
+        assert space["active"] == ["smart"] and space["cursor"] != "grabbing", space
+        released = world_position(page)
+        page.mouse.move(x - 40, y - 40, steps=4)
+        page.wait_for_timeout(30)
+        assert_delta(released, world_position(page), 0, 0, "no glide after release")
+        # The pan tool stays a tool choice: Space over Pan keeps Pan highlighted after release.
+        page.keyboard.press("h")
+        page.keyboard.down("Space")
+        wait_space(page, True)
+        assert space_state(page)["active"] == ["pan"]
+        page.keyboard.up("Space")
+        wait_space(page, False)
+        assert space_state(page)["active"] == ["pan"]
+        page.keyboard.press("v")
+        # Window blur releases the grip.
+        page.keyboard.down("Space")
+        wait_space(page, True)
+        page.evaluate("() => window.dispatchEvent(new Event('blur'))")
+        wait_space(page, False)
+        page.keyboard.up("Space")
+        print("S1 PASS: Space grips (grabbing cursor, Pan highlighted, overlay inert), glide pans 1:1 with zero first-move jump, Space+drag never double-counts, release / blur restore the tool and stop panning")
+
+        # S2: Space with focus inside the live preview (Interact) relays down / up through the bridge.
+        page.locator('[data-live-mode="interact"]').click()
+        page.wait_for_function("() => document.querySelector('#viewport').classList.contains('live-interact')")
+        page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+        frame.evaluate("""() => {
+          window.__e2eSpace = [];
+          window.addEventListener('keydown', e => { if (e.key === ' ') window.__e2eSpace.push(e.defaultPrevented); });
+        }""")
+        frame_click(page, "h1")
+        assert page.evaluate("document.activeElement.id") == "liveFrame"
+        scroll_before = frame.evaluate("() => [scrollX, scrollY]")
+        cx, cy = viewport_center(page)
+        page.mouse.move(cx, cy)
+        page.keyboard.down("Space")
+        wait_space(page, True)
+        space = space_state(page)
+        assert space["cursor"] == "grabbing" and space["active"] == ["pan"], space
+        assert frame.evaluate("() => window.__e2eSpace") == [True]
+        hit = page.evaluate("([x, y]) => document.elementFromPoint(x, y).id", [cx, cy])
+        assert hit != "liveFrame", hit
+        assert_space_glide(page, "preview Space")
+        assert page.evaluate("document.activeElement.id") == "liveFrame"
+        page.keyboard.up("Space")
+        wait_space(page, False)
+        assert frame.evaluate("() => [scrollX, scrollY]") == scroll_before
+        released = world_position(page)
+        page.mouse.move(cx - 30, cy - 30, steps=3)
+        page.wait_for_timeout(30)
+        assert_delta(released, world_position(page), 0, 0, "no glide after preview release")
+        # O inside the preview toggles the canvas markers through the bridge.
+        frame_click(page, "h1")
+        page.keyboard.press("o")
+        page.wait_for_function("() => document.querySelector('#toggleOverlayBtn').getAttribute('aria-pressed') === 'true'")
+        assert overlay_state(page)["anns"] == 0
+        page.keyboard.press("o")
+        page.wait_for_function("() => document.querySelector('#toggleOverlayBtn').getAttribute('aria-pressed') === 'false'")
+        # Typing a space into a field inside the preview stays a space.
+        frame.evaluate("""() => {
+          const input = document.createElement('input');
+          input.id = 'e2e-space-input';
+          input.style.cssText = 'position:fixed;left:8px;top:8px;z-index:9999;width:160px;height:28px';
+          document.body.appendChild(input);
+        }""")
+        frame_click(page, "#e2e-space-input")
+        page.keyboard.type("a b o")
+        page.wait_for_timeout(80)
+        assert frame.evaluate("() => document.querySelector('#e2e-space-input').value") == "a b o"
+        assert not space_state(page)["space"] and overlay_state(page)["pressed"] == "false"
+        frame.evaluate("() => document.querySelector('#e2e-space-input').remove()")
+        print("S2 PASS: Space inside the focused preview is prevented there, relayed down/up, grips and glides the canvas with focus kept in the preview; O relays; fields inside the preview still type spaces")
+
+        # S3: Space while typing in the popover or with the export modal open never pans.
+        page.locator("#cards .card").first.dblclick()
+        page.wait_for_function("() => document.activeElement && document.activeElement.id === 'popText'")
+        before = world_position(page)
+        page.keyboard.down("Space")
+        page.mouse.move(cx + 40, cy + 40, steps=3)
+        page.keyboard.up("Space")
+        page.keyboard.type("x y")
+        assert not space_state(page)["space"]
+        assert_delta(before, world_position(page), 0, 0, "popover Space")
+        assert page.locator("#popText").input_value().endswith(" x y"), page.locator("#popText").input_value()
+        page.keyboard.press("Escape")
+        page.locator("#popover").wait_for(state="hidden")
+        page.locator("#exportBtn").click()
+        page.locator("#modal").wait_for(state="visible")
+        page.evaluate("() => document.activeElement && document.activeElement.blur()")
+        before = world_position(page)
+        page.keyboard.down("Space")
+        page.mouse.move(cx - 40, cy - 40, steps=3)
+        page.keyboard.up("Space")
+        assert not space_state(page)["space"]
+        assert_delta(before, world_position(page), 0, 0, "modal Space")
+        page.keyboard.press("o")
+        assert overlay_state(page)["pressed"] == "false"
+        page.locator("#modalClose").click()
+        print("S3 PASS: Space types in the popover, and neither Space nor O act while the export modal is open")
+
+        # JA, hidden, live preview at 1440.
+        page.locator('[data-lang="ja"]').click()
+        page.locator("#toggleOverlayBtn").click()
+        state = overlay_state(page)
+        assert state["title"] == "キャンバス上の修正指示を表示 (O)" == state["label"] and state["pressed"] == "true", state
+        page.locator("#toggleOverlayBtn").click()
+        assert overlay_state(page)["title"] == "キャンバス上の修正指示を隠す (O)"
+        page.locator("#toggleOverlayBtn").click()
+        page.keyboard.press("0")
+        page.mouse.move(5, 5)
+        page.wait_for_timeout(120)
+        shot(page, "04_desktop_1440_ja_hidden_live.png")
+        page.locator("#toggleOverlayBtn").click()
+
+        # R: the toggle fits every topbar, EN and JA, and stays clickable.
+        sizes = [(1440, 900, None), (1025, 800, "05_laptop_1025_ja.png"), (820, 1024, "06_tablet_820_en.png"), (390, 844, "07_mobile_390_ja.png")]
+        for width, height, name in sizes:
+            page.set_viewport_size({"width": width, "height": height})
+            page.wait_for_timeout(260)
+            for lang in ("en", "ja"):
+                page.locator(f'[data-lang="{lang}"]').click()
+                page.wait_for_timeout(60)
+                label = f"{width}x{height} {lang}"
+                layout = assert_topbar_fits(page, label)
+                if width == 390:
+                    assert layout["height"] <= 52, (label, layout["height"])
+                assert_canvas_hint_fits(page, label)
+                if width == 390:
+                    fit = assert_viewport_preset_fits(page, label)
+                    if lang == "ja":
+                        assert fit["text"] == "デスクトップ 1440×900", (label, fit)
+                page.locator("#toggleOverlayBtn").click()
+                assert overlay_state(page)["pressed"] == "true", label
+                assert overlay_state(page)["anns"] == 0, label
+                page.locator("#toggleOverlayBtn").click()
+                assert overlay_state(page)["pressed"] == "false", label
+            want = None if name is None else ("ja" if "_ja" in name else "en")
+            if want:
+                page.locator(f'[data-lang="{want}"]').click()
+                page.keyboard.press("0")
+                page.mouse.move(2, height - 2)
+                page.wait_for_timeout(160)
+                shot(page, name)
+        page.locator('[data-lang="en"]').click()
+        page.set_viewport_size({"width": 1440, "height": 900})
+        assert not errors, errors
+        print("V5 PASS: #toggleOverlayBtn visible, clickable and inside a non-overflowing, collision-free topbar at 1440 / 1025 / 820 / 390 in EN and JA (390 topbar <= 52px); canvas hint wraps inside #stage at every width; 390 viewport preset shows \"デスクトップ 1440×900\" in full with no live-bar overflow")
+    finally:
+        page.close()
+        stop_studio(proc, output)
+
+    # The same Space relay and toggle inside the opaque --build-static srcdoc on file://.
+    static_dir = tempfile.TemporaryDirectory(prefix="ui-fixer-v022-static-")
+    static_path = Path(static_dir.name) / "dashboard.html"
+    subprocess.run([RUNTIME, CLI, "--html", "examples/demo/01_dashboard.html", "--build-static", str(static_path)], cwd=ROOT, check=True, capture_output=True, text=True)
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    errors = attach_error_checks(page)
+    try:
+        page.goto(static_path.as_uri(), wait_until="load")
+        frame = wait_bridge(page)
+        assert page.locator("#liveFrame").get_attribute("sandbox") == "allow-scripts"
+        wait_frame_settled(page)
+        click_live_element(page, ".primary-button")
+        page.locator('[data-live-mode="interact"]').click()
+        # The out-of-process srcdoc frame takes pointer events again only after the next compositor frame.
+        page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+        frame_click(page, "h1")
+        assert page.evaluate("document.activeElement.id") == "liveFrame"
+        assert page.locator("#popover").is_hidden() and overlay_state(page)["cards"] == 1
+        page.keyboard.press("o")
+        page.wait_for_function("() => document.querySelector('#toggleOverlayBtn').getAttribute('aria-pressed') === 'true'")
+        state = overlay_state(page)
+        assert state["anns"] == 0 and state["cards"] == 1, state
+        markdown = export_markdown(page)
+        assert markdown.count("- Selector:") == 1, markdown
+        page.locator("#modalClose").click()
+        frame_click(page, "h1")
+        cx, cy = viewport_center(page)
+        page.mouse.move(cx, cy)
+        page.keyboard.down("Space")
+        wait_space(page, True)
+        assert space_state(page)["cursor"] == "grabbing"
+        assert_space_glide(page, "static preview Space")
+        page.keyboard.up("Space")
+        wait_space(page, False)
+        # A card click peeks only that marker; I inside the preview (bridge) ends the peek, hidden mode stays.
+        page.locator("#cards .card").first.click()
+        state = overlay_state(page)
+        assert state["pressed"] == "true" and state["anns"] == 1 and state["cards"] == 1, state
+        focus_studio(page)
+        page.keyboard.press("0")
+        page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+        frame_click(page, "h1")
+        assert page.evaluate("document.activeElement.id") == "liveFrame"
+        page.keyboard.press("i")
+        page.wait_for_function("() => document.querySelectorAll('#overlay .ann').length === 0")
+        assert overlay_state(page)["pressed"] == "true"
+        # Adding and saving a new annotation keeps the hidden state.
+        start_live_annotation(page, ".date-button")
+        state = overlay_state(page)
+        assert state["pressed"] == "true" and state["anns"] == 1 and state["cards"] == 2, state
+        page.locator("#popText").fill("Date picker label")
+        page.locator("#popSave").click()
+        page.locator("#popover").wait_for(state="hidden")
+        state = overlay_state(page)
+        assert state["pressed"] == "true" and state["anns"] == 0 and state["cards"] == 2, state
+        markdown = export_markdown(page)
+        assert markdown.count("- Selector:") == 2, markdown
+        page.locator("#modalClose").click()
+        page.locator("#toggleOverlayBtn").click()
+        state = overlay_state(page)
+        assert state["pressed"] == "false" and state["anns"] == 2 and state["cards"] == 2, state
+        assert not errors, errors
+        print("S4 PASS: --build-static file:// srcdoc relays Space, O and I through the wildcard-origin bridge; hidden markers still export; a card click peeks one marker and a new annotation is added and saved without leaving hidden mode")
+    finally:
+        page.close()
+        static_dir.cleanup()
+
+
 def run_e2e():
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True, executable_path=CHROME)
@@ -2577,6 +3112,7 @@ def run_e2e():
         run_b9_e2e(browser)
         run_b10_b11_e2e(browser)
         run_panels_e2e(browser)
+        run_v022_ux_e2e(browser)
         if RUNTIME != "bun":
             run_bun_smoke_e2e(browser)
 

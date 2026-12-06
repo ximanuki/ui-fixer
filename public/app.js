@@ -46,10 +46,11 @@
       toolPinTitle: "Element / Pin (P)", toolRectTitle: "Area (R): drag to mark an area; hold Shift to lock 1:1 square",
       toolPan: "Pan", toolPanTitle: "Pan (H): drag to move the canvas", dockPin: "Pin", dockRect: "Area", dockExport: "Export",
       undoTitle: "Undo (" + MOD_EN + "+Z)", redoTitle: "Redo (" + REDO_EN + ")", zoomOutTitle: "Zoom out (-)",
+      toggleOverlayHideTitle: "Hide annotations on canvas (O)", toggleOverlayShowTitle: "Show annotations on canvas (O)",
       zoomInTitle: "Zoom in (+)", zoomFitTitle: "Fit (0)", zoom100Title: "Actual size (1)",
       fit: "Fit", dropImages: "Drop images", pasteToAdd: "to paste",
       dropzoneTitle: "Drop images, paste with " + MOD_EN + "+V, or click to choose", emptyTitle: "No images loaded.",
-      emptyHint: "Drop images into the left panel or paste with", toolHintSmart: "Click to auto-select an element or place a pin; drag to mark an area (hold Shift for 1:1 square) · 2-finger swipe / Space+drag to pan · pinch / " + ZOOM_SCROLL_EN + " to zoom",
+      emptyHint: "Drop images into the left panel or paste with", toolHintSmart: "Click to auto-select an element or place a pin; drag to mark an area (hold Shift for 1:1 square) · 2-finger swipe / hold Space to pan · pinch / " + ZOOM_SCROLL_EN + " to zoom",
       toolHintPin: "Click to auto-select an element, or place a pin if no element is found",
       toolHintRect: "Drag to mark an area; hold Shift to lock 1:1 square",
       toolHintPan: "Drag to pan · H",
@@ -76,7 +77,7 @@
       browserDraft: "Browser draft", savedSession: "Saved session", roundLabel: "Round", modeServer: "Server",
       modeStatic: "Static", restoredFrom: "Restored ", restoredCount: " annotation(s) from ",
       loadFailed: "Could not load screens: ", uploadInvalid: "Could not add file: ",
-      hintPan: "2-finger swipe / Space+drag to pan", hintZoom: "pinch / " + ZOOM_SCROLL_EN + " to zoom",
+      hintPan: "2-finger swipe / hold Space to pan", hintZoom: "pinch / " + ZOOM_SCROLL_EN + " to zoom",
       interact: "Interact", annotate: "Annotate", viewport: "Viewport", route: "Route", reload: "Reload",
       speed: "Speed", freeze: "Freeze", resume: "Resume",
       presetDesktop: "Desktop 1440×900", presetTablet: "Tablet 820×1180", presetMobile: "Mobile 390×844",
@@ -95,10 +96,11 @@
       toolPinTitle: "要素・ピン (P)", toolRectTitle: "範囲選択 (R)：ドラッグで範囲を指定、Shift で 1:1 正方形に固定",
       toolPan: "移動", toolPanTitle: "移動 (H)：ドラッグでキャンバスを移動", dockPin: "ピン", dockRect: "範囲選択", dockExport: "出力",
       undoTitle: "元に戻す (" + MOD_JA + "Z)", redoTitle: "やり直す (" + REDO_JA + ")", zoomOutTitle: "縮小 (-)",
+      toggleOverlayHideTitle: "キャンバス上の修正指示を隠す (O)", toggleOverlayShowTitle: "キャンバス上の修正指示を表示 (O)",
       zoomInTitle: "拡大 (+)", zoomFitTitle: "画面に合わせる (0)", zoom100Title: "等倍 (1)",
       fit: "フィット", dropImages: "画像をドロップ", pasteToAdd: "で貼り付け",
       dropzoneTitle: "画像をドロップ、" + KBD_PASTE + " で貼り付け、またはクリックで選択", emptyTitle: "画像がありません。",
-      emptyHint: "左の枠へドロップするか", toolHintSmart: "クリックで要素を自動選択、またはピンを配置／ドラッグで範囲選択（Shift で 1:1 正方形）／2本指スワイプ・Space+ドラッグでパン／ピンチ・" + ZOOM_SCROLL_JA + "でズーム",
+      emptyHint: "左の枠へドロップするか", toolHintSmart: "クリックで要素を自動選択、またはピンを配置／ドラッグで範囲選択（Shift で 1:1 正方形）／2本指スワイプ・Space 長押しでパン／ピンチ・" + ZOOM_SCROLL_JA + "でズーム",
       toolHintPin: "クリックで要素を自動選択して注釈を追加。要素がなければピンを配置",
       toolHintRect: "ドラッグで範囲選択（Shift で 1:1 正方形に固定）",
       toolHintPan: "ドラッグで移動 · H",
@@ -125,7 +127,7 @@
       browserDraft: "ブラウザの下書き", savedSession: "保存済みセッション", roundLabel: "ラウンド", modeServer: "ローカル",
       modeStatic: "静的HTML", restoredFrom: "から ", restoredCount: " 件の注釈を復元しました",
       loadFailed: "画面を読み込めませんでした: ", uploadInvalid: "追加できませんでした: ",
-      hintPan: "2本指スワイプ・Space+ドラッグでパン", hintZoom: "ピンチ・" + ZOOM_SCROLL_JA + "でズーム",
+      hintPan: "2本指スワイプ・Space 長押しでパン", hintZoom: "ピンチ・" + ZOOM_SCROLL_JA + "でズーム",
       interact: "操作", annotate: "注釈", viewport: "画面サイズ", route: "ルート", reload: "再読み込み",
       speed: "速度", freeze: "一時停止", resume: "再開",
       presetDesktop: "デスクトップ 1440×900", presetTablet: "タブレット 820×1180", presetMobile: "モバイル 390×844",
@@ -181,6 +183,10 @@
     download: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19h14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   };
 
+  // Monochrome canvas-annotation visibility icons (#toggleOverlayBtn): open eye = shown, struck eye = hidden.
+  var EYE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="12" cy="12" r="2.8" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
+  var EYE_OFF_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.8 5.8A9.6 9.6 0 0112 5.5c6 0 9.5 6.5 9.5 6.5a16.4 16.4 0 01-2.9 3.7M6.5 7.2C3.9 9 2.5 12 2.5 12s3.5 6.5 9.5 6.5c1.6 0 3-.4 4.3-1.1M10 10a2.8 2.8 0 004 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 4l16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
+
   // ------------------------------------------------------------------ state
 
   var state = {
@@ -198,6 +204,8 @@
     popover: null, // { id, isNew }
     hoverElement: null,
     space: false,
+    hideAnnotations: false, // session-only: canvas markers hidden, Notes / counts / export untouched
+    peekAnnotationId: null, // session-only: the one Notes card shown while markers are hidden
     seq: 1,
     nextN: 1, // display numbers are immutable: deleting #1 never turns #2 into #1
     round: 0, // last exported round (server mode)
@@ -217,6 +225,8 @@
   var bridgePending = {};
   var hoverRequest = null;
   var gesture = null;
+  // Space-hold glide: the last pointer position while Space is held with no button down (null = re-anchor on next move).
+  var spacePan = null;
   var activeTouches = new Map();
   var pinchEndedCooldown = false;
   var openDrawer = null;
@@ -276,6 +286,7 @@
     status: $("status"),
     undoBtn: $("undoBtn"),
     redoBtn: $("redoBtn"),
+    toggleOverlayBtn: $("toggleOverlayBtn"),
     zoomLabel: $("zoomLabel"),
     modal: $("modal"),
     modalTitle: $("modalTitle"),
@@ -771,14 +782,26 @@
       case "doc-size":
         applyDocSize(data, screen);
         break;
+      case "space":
+        if (!data.down) {
+          setSpacePan(false);
+          break;
+        }
+        if (!el.modal.hidden || state.popover || openDrawer || isTyping(document.activeElement)) return;
+        setSpacePan(true);
+        break;
       case "key":
         if (state.popover || !el.modal.hidden) return;
         if (data.key === "[" || data.key === "]" || data.key === "\\") {
           panelShortcut(data.key);
+        } else if (data.key === "o") {
+          if (openDrawer || isTyping(document.activeElement)) return;
+          toggleAnnotationsVisible();
         } else if (data.key === "f") {
           toggleMotionFreeze();
         } else if (data.key === "i" || data.key === "a") {
           state.liveMode = data.key === "i" ? "interact" : "annotate";
+          if (data.key === "i") state.peekAnnotationId = null;
           renderTools();
           renderOverlay();
         }
@@ -873,6 +896,7 @@
   function undo() {
     if (!state.undo.length) return;
     closePopover(false);
+    state.peekAnnotationId = null;
     state.redo.push(snapshot());
     restore(state.undo.pop());
     changed();
@@ -881,6 +905,7 @@
   function redo() {
     if (!state.redo.length) return;
     closePopover(false);
+    state.peekAnnotationId = null;
     state.undo.push(snapshot());
     restore(state.redo.pop());
     changed();
@@ -1374,6 +1399,7 @@
   document.querySelectorAll("[data-live-mode]").forEach(function (button) {
     button.addEventListener("click", function () {
       state.liveMode = button.getAttribute("data-live-mode");
+      if (state.liveMode === "interact") state.peekAnnotationId = null;
       renderTools();
       renderOverlay();
     });
@@ -1440,8 +1466,11 @@
       }, o);
     }
 
+    // Hidden annotations stay off the canvas except for the single one currently being edited or peeked from Notes.
+    var focusId = state.hideAnnotations ? ((state.popover && state.popover.id) || state.peekAnnotationId) : null;
     state.annotations.forEach(function (a) {
       if (a.screenId !== s.id) return;
+      if (state.hideAnnotations && a.id !== focusId) return;
       drawAnnotation(o, a, a.id === state.selectedId);
     });
 
@@ -1589,17 +1618,75 @@
   }
 
   function renderTools() {
+    // While Space is held the Pan button shows the grip; state.tool itself never changes.
+    var shownTool = state.space ? "pan" : state.tool;
     document.querySelectorAll(".tool").forEach(function (b) {
-      b.classList.toggle("active", b.getAttribute("data-tool") === state.tool);
+      b.classList.toggle("active", b.getAttribute("data-tool") === shownTool);
     });
     var live = currentScreen() && (currentScreen().kind === "html" || currentScreen().kind === "url");
+    var panning = gesture && (gesture.type === "pan" || gesture.type === "pinch");
     el.viewport.className = "viewport tool-" + state.tool + (state.space ? " space" : "") +
+      (panning ? " panning" : "") + (state.hideAnnotations ? " overlay-hidden" : "") +
       (live ? " live-" + state.liveMode : "");
     document.querySelectorAll("[data-live-mode]").forEach(function (button) {
       button.classList.toggle("active", button.getAttribute("data-live-mode") === state.liveMode);
     });
     el.hint.textContent = currentScreen() ? hintForTool(state.tool) : "";
     if (live) sendModeState();
+  }
+
+  /** Space hand grip: no initial position is guessed, so the first pointer move only anchors (no jump). */
+  function setSpacePan(down) {
+    if (down) {
+      if (state.space) return;
+      state.space = true;
+      spacePan = null;
+      state.hoverElement = null;
+      hoverRequest = null;
+      el.hoverTag.hidden = true;
+      renderTools();
+      renderOverlay();
+      return;
+    }
+    if (!state.space) return;
+    state.space = false;
+    spacePan = null;
+    renderTools();
+  }
+
+  function syncOverlayToggle() {
+    var button = el.toggleOverlayBtn;
+    el.viewport.classList.toggle("overlay-hidden", state.hideAnnotations);
+    if (!button) return;
+    var key = state.hideAnnotations ? "toggleOverlayShowTitle" : "toggleOverlayHideTitle";
+    button.setAttribute("aria-pressed", String(state.hideAnnotations));
+    button.innerHTML = state.hideAnnotations ? EYE_OFF_ICON : EYE_ICON;
+    button.setAttribute("data-i18n-title", key);
+    button.setAttribute("data-i18n-aria-label", key);
+    button.title = t(key);
+    button.setAttribute("aria-label", t(key));
+  }
+
+  /** Hides or shows canvas markers only; annotations, the Notes list, counts and exports stay as they are. */
+  function setAnnotationsHidden(hidden) {
+    var next = !!hidden;
+    if (next && state.popover) {
+      // An open editor would point at an invisible marker: keep a typed draft, drop an untouched new pin.
+      closePopover(!(state.popover.isNew && !el.popText.value.trim()));
+    }
+    var peeked = state.peekAnnotationId !== null;
+    state.peekAnnotationId = null;
+    if (next === state.hideAnnotations) {
+      if (peeked) renderOverlay();
+      return;
+    }
+    state.hideAnnotations = next;
+    syncOverlayToggle();
+    renderOverlay();
+  }
+
+  function toggleAnnotationsVisible() {
+    setAnnotationsHidden(!state.hideAnnotations);
   }
 
   // ------------------------------------------------------------------ actions
@@ -1614,6 +1701,7 @@
     state.currentId = id;
     state.liveMode = "interact";
     state.selectedId = null;
+    state.peekAnnotationId = null;
     state.hoverElement = null;
     syncMotionLoop();
     renderAll();
@@ -1659,6 +1747,8 @@
       state.currentId = a.screenId;
       renderAll();
     }
+    // While markers are hidden, only the picked card peeks out; the eye button stays the only way to show all.
+    state.peekAnnotationId = state.hideAnnotations ? id : null;
     state.selectedId = id;
     centerOn(a);
     renderAll();
@@ -1673,10 +1763,13 @@
       return a.id !== id;
     });
     if (state.selectedId === id) state.selectedId = null;
+    if (state.peekAnnotationId === id) state.peekAnnotationId = null;
     changed();
   }
 
   function addAnnotation(a) {
+    // Hidden mode survives a new note: the open popover alone decides what the canvas shows.
+    state.peekAnnotationId = null;
     pushHistory();
     a.id = newId();
     ensureNumbers();
@@ -1703,7 +1796,9 @@
   function openPopover(id, isNew) {
     var a = annotationById(id);
     if (!a) return;
+    setSpacePan(false);
     state.popover = { id: id, isNew: isNew, tags: (a.tags || []).slice() };
+    if (state.hideAnnotations) renderOverlay();
     el.popBadge.textContent = "#" + a.n;
     el.popBadge.className = "badge k-" + a.kind;
     el.popKind.textContent = kindLabel(a.kind);
@@ -1765,6 +1860,7 @@
       }
     }
     state.popover = null;
+    state.peekAnnotationId = null;
     el.popover.hidden = true;
     changed();
   }
@@ -1775,8 +1871,11 @@
     if (keep) return savePopover();
     var p = state.popover;
     state.popover = null;
+    state.peekAnnotationId = null;
     el.popover.hidden = true;
-    if (p.isNew) {
+    if (!p.isNew) {
+      if (state.hideAnnotations) renderOverlay();
+    } else {
       // Cancelling a fresh annotation removes it, and its history entry with it. Its number was
       // never shown anywhere else, so it is handed back.
       var cancelled = annotationById(p.id);
@@ -2015,6 +2114,10 @@
         return;
       }
     }
+    if (state.peekAnnotationId !== null) {
+      state.peekAnnotationId = null;
+      renderOverlay();
+    }
     var p = toImage(e.clientX, e.clientY);
     gesture = {
       type: "create",
@@ -2036,7 +2139,10 @@
       }
       if (pinchEndedCooldown) return;
     }
-    if (!gesture) return updateHover(e);
+    if (!gesture) {
+      if (!state.space) updateHover(e);
+      return;
+    }
     var s = currentScreen();
     var dx = e.clientX - gesture.start.x;
     var dy = e.clientY - gesture.start.y;
@@ -2125,6 +2231,8 @@
     gesture = null;
     el.dims.hidden = true;
     el.viewport.classList.remove("panning");
+    // Still holding Space after a Space+drag: the glide continues from here, not from before the drag.
+    if (state.space) spacePan = isFinite(e.clientX) && isFinite(e.clientY) ? { x: e.clientX, y: e.clientY } : null;
     try {
       el.viewport.releasePointerCapture(e.pointerId);
     } catch (err) {
@@ -2195,6 +2303,27 @@
 
   el.viewport.addEventListener("pointerup", endGesture);
   el.viewport.addEventListener("pointercancel", endGesture);
+
+  // Space-hold glide: with Space held and no button down, moving the mouse or a trackpad finger pans the canvas.
+  window.addEventListener("pointermove", function (e) {
+    if (!state.space || gesture || e.pointerType === "touch" || !currentScreen()) return;
+    if (!spacePan) {
+      spacePan = { x: e.clientX, y: e.clientY };
+      return;
+    }
+    var dx = e.clientX - spacePan.x;
+    var dy = e.clientY - spacePan.y;
+    spacePan = { x: e.clientX, y: e.clientY };
+    if (!dx && !dy) return;
+    autoFitPending = false;
+    state.panX += dx;
+    state.panY += dy;
+    applyTransform();
+  });
+  // Leaving the window and coming back elsewhere re-anchors instead of jumping by the distance travelled outside.
+  document.documentElement.addEventListener("pointerleave", function () {
+    spacePan = null;
+  });
   el.viewport.addEventListener("pointerleave", function () {
     if (!gesture && state.hoverElement) {
       state.hoverElement = null;
@@ -2459,6 +2588,10 @@
         if (currentScreen() && (currentScreen().kind === "html" || currentScreen().kind === "url")) {
           state.liveMode = "interact";
           renderTools();
+          if (state.peekAnnotationId !== null) {
+            state.peekAnnotationId = null;
+            renderOverlay();
+          }
         }
         break;
       case "a":
@@ -2481,14 +2614,16 @@
         setTool("pan");
         break;
       case " ":
+        // Space never grips while a popover, drawer or IME composition owns the key (typing returned above).
+        if (state.popover || openDrawer || e.altKey || e.isComposing || e.keyCode === 229) return;
         e.preventDefault();
-        if (!state.space) {
-          state.space = true;
-          state.hoverElement = null;
-          el.hoverTag.hidden = true;
-          renderTools();
-          renderOverlay();
-        }
+        setSpacePan(true);
+        break;
+      case "o":
+      case "O":
+        if (state.popover || openDrawer || e.altKey || e.isComposing || e.keyCode === 229) return;
+        e.preventDefault();
+        toggleAnnotationsVisible();
         break;
       case "+":
       case "=":
@@ -2519,8 +2654,9 @@
         break;
       case "Escape":
         if (state.popover) closePopover(false);
-        else if (state.selectedId) {
+        else if (state.selectedId || state.peekAnnotationId) {
           state.selectedId = null;
+          state.peekAnnotationId = null;
           renderAll();
         }
         break;
@@ -2540,17 +2676,14 @@
   });
 
   document.addEventListener("keyup", function (e) {
-    if (e.key === " " && state.space) {
-      state.space = false;
-      renderTools();
-    }
+    if (e.key !== " " || !state.space) return;
+    // A focused Studio button must not fire its Space click when the key was used to pan.
+    if (!isTyping(e.target)) e.preventDefault();
+    setSpacePan(false);
   });
 
   window.addEventListener("blur", function () {
-    if (state.space) {
-      state.space = false;
-      renderTools();
-    }
+    setSpacePan(false);
   });
 
   // ------------------------------------------------------------------ popover & toolbar wiring
@@ -2634,6 +2767,7 @@
   });
   el.undoBtn.addEventListener("click", undo);
   el.redoBtn.addEventListener("click", redo);
+  if (el.toggleOverlayBtn) el.toggleOverlayBtn.addEventListener("click", toggleAnnotationsVisible);
   $("zoomIn").addEventListener("click", function () {
     zoomTo(state.zoom * 1.25);
   });
@@ -3100,6 +3234,7 @@
         });
       }
     }
+    setSpacePan(false);
     el.modal.hidden = false;
     if (!(window.matchMedia && window.matchMedia("(pointer: coarse)").matches)) {
       setTimeout(function () {
