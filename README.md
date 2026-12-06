@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/hero-ogp.png" alt="UI Fixer — Mark live UI, freeze motion, ship structured prompts to AI agents" width="100%" />
+<img src="docs/hero-ogp.png" alt="UI Fixer v0.2.2 — Mark live UI, pause motion mid-flight, ship structured prompts to AI agents. Full-page live preview, hold-Space pan, focus-only hide (O)" width="100%" />
 
 # UI Fixer
 
@@ -36,11 +36,11 @@ Annotate screenshots, exported slide or PDF pages, live HTML prototypes, and run
 ## See it in action
 
 <p align="center">
-  <img src="docs/motion-demo.gif" alt="UI Fixer demo: 3 screenshot annotation tools, live HTML interaction, 0.25x slow-motion freeze with cubic-bezier extraction, and multi-screen export" width="100%" />
+  <img src="docs/motion-demo.gif" alt="UI Fixer demo: two live annotations, hold-Space glide pan, the eye toggle (O) hiding canvas markers while Notes stay, adding #3 while hidden, then 0.25x slow motion with an F freeze capturing cubic-bezier(0.34, 1.56, 0.64, 1), and structured prompt export" width="100%" />
 </p>
 
 <p align="center">
-  <em>3 screenshot annotation tools (<code>V</code> Smart, <code>P</code> Element/Pin, <code>R</code> Area — hold <code>Shift</code> for 1:1 square) &rarr; live HTML interaction &amp; pan &rarr; <code>0.25x</code> slow-motion + <code>F</code> freeze capturing <code>cubic-bezier(0.34, 1.56, 0.64, 1)</code> &rarr; multi-screen Markdown/JSON export.</em>
+  <em>Annotate live UI &rarr; hold <code>Space</code> and glide to pan, no click needed &rarr; <code>O</code> or the eye button hides canvas markers while Notes keep every note, and a note added while hidden shows only itself &rarr; eye back on &rarr; <code>0.25x</code> slow motion + <code>F</code> freeze mid-spring capturing <code>cubic-bezier(0.34, 1.56, 0.64, 1)</code> &rarr; structured Markdown/JSON export.</em>
 </p>
 
 ## How it works
@@ -60,9 +60,12 @@ Annotate screenshots, exported slide or PDF pages, live HTML prototypes, and run
 ## Core capabilities
 
 <p align="center">
-  <img src="docs/features-bento.png" alt="UI Fixer capabilities: 3 Screenshot Tools, Live HTML and localhost Proxy, Motion Review and Easing Capture, EN/JA 0.0px and Mobile Ready" width="100%" />
+  <img src="docs/features-bento.png" alt="UI Fixer capabilities: Full-Page Live Preview and Panel Collapse (v0.2.1), Hold-Space Hand Grip and Focus-Only Hide (v0.2.2), Motion Review and Easing Capture, EN/JA 0.0px Shift and Mobile Ready" width="100%" />
 </p>
 
+- **Full-page live height (new in v0.2.1)**: HTML and `--url` screens open at **Full** height. The preset width stays, and the frame grows to the page's measured height (up to `16,384px`), so elements below the fold can be snapped and exported with exact bounds. `vh` / `dvh` / `svh` / `lvh` / `vmin` / `vmax` lengths are pinned to the preset viewport before measuring, so a `100vh` hero stays one screen tall instead of feeding a resize loop. Tall pages open in Fit Width, **Fixed** returns to the exact preset height with scrolling inside the page, the `--build-static` report behaves the same way, and measured live dimensions are reflected in exports. See [Live HTML](#live-html-localhost-proxy-and-motion-review) for pages that need **Fixed**.
+- **Collapsible sidebars and Zen mode (new in v0.2.1)**: On desktop, `[` collapses Screens, `]` collapses Notes, and `\` collapses both for a full-width stage. Small pills on the stage keep the screen count, the live annotation count and a one-click **Export**, and the layout is remembered in browser storage.
+- **Hold-Space glide pan and focus-only hide (new in v0.2.2)**: Hold `Space` and move the pointer to grip the hand tool and glide the canvas without clicking. It works in the Studio and while focus is inside the live preview, with no jump on the first move. `O` or the eye button hides canvas markers while Notes, counts and exports keep every annotation; adding or picking a note shows only that one, and the canvas stays hidden until you toggle it back.
 - **3 screenshot annotation tools + semantic auto-select**: `V` Smart auto-selects semantic elements, `P` Element/Pin places element notes or pins, and `R` Area marks any region — hold `Shift` while dragging in `V` or `R` to lock an exact `1:1` square. Tag intent (`Layout / Spacing`, `Motion / Timing`, and more), edit or resize anytime with undo/redo, and export annotated PNGs alongside per-annotation crop images.
 - **One studio for UI, web, slides, PDF, and copy**: Point it at app screenshots, slide or PDF pages exported as PNG/JPEG, or wording you want rewritten. Every note carries exact pixel and percentage bounds plus an intent tag, so the agent knows where to change what.
 - **Interactive HTML and live `localhost` proxy**: Open local HTML prototypes right beside static screenshots, or proxy a running dev server (`--url http://localhost:3000`) on a separate preview origin, with Vite / Next.js HMR WebSockets relayed. Switch cleanly between **Interact (`I`)** and **Annotate (`A`)**, resize with Desktop / Tablet / Mobile presets, navigate via the Route field, and capture live DOM CSS selectors automatically.
